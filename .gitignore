@@ -1,0 +1,9 @@
+# VM disk images and installers (keep binaries in /var/lib/libvirt/images/)
+*.qcow2
+*.img
+*.img.gz
+*.iso
+*.iso.gz
+*.raw
+*.vdi
+*.vmdk

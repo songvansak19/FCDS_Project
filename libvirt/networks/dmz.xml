@@ -1,0 +1,4 @@
+<network>
+  <name>dmz</name>
+  <bridge name='virbr-dmz' stp='on' delay='0'/>
+</network>

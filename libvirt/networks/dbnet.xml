@@ -1,0 +1,4 @@
+<network>
+  <name>dbnet</name>
+  <bridge name='virbr-db' stp='on' delay='0'/>
+</network>
