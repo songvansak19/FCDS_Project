@@ -1,6 +1,6 @@
 # FCDS Project — Setup Log & Command Reference
 
-This document summarizes everything completed so far on the CachyOS host following `Instruction.md`: packages installed, ISOs/images downloaded, commands executed, what each step means, remaining tasks, and a clickable [Technical Glossary](#10-technical-glossary) for key terms.
+This document summarizes everything completed so far on the CachyOS host following `Instruction.md`: packages installed, ISOs/images downloaded, commands executed, what each step means, remaining tasks, and a clickable [Technical Glossary](#16-technical-glossary) for key terms.
 
 ---
 
@@ -47,6 +47,9 @@ sudo ufw route allow in on virbr0
 ## 3. Storage Pool & Virtual Networks (`Instruction.md` Step 2)
 
 ### Network & VM Architecture Diagram
+
+![FCDS Project Network Architecture](./network_architecture.png)
+*(Editable vector source: [`network_architecture.svg`](./network_architecture.svg))*
 
 ```mermaid
 flowchart TB
@@ -296,20 +299,220 @@ flowchart LR
 
 ---
 
-## 9. Progress Checklist (`Instruction.md`)
+## 9. Ubuntu Server Installation (`Instruction.md` Step 4)
+
+### CDROM Re-attachment & Boot Order Fix (Host)
+`virt-install --cdrom` automatically ejects the ISO on shutdown, which caused `"No bootable device"` after an overnight host reboot before installation. Fixed on both VMs with:
+```bash
+virsh --connect qemu:///system change-media <VM_NAME> sda /home/songvansak/Downloads/ubuntu-26.04.1-live-server-amd64.iso --insert --config
+virt-xml --connect qemu:///system <VM_NAME> --edit --boot hd,cdrom
+```
+Setting `--boot hd,cdrom` makes the VM boot from its virtual hard drive (`hd`) first once installed, falling back to `cdrom` only when the disk is empty — avoiding manual ISO ejection on reboot.
+
+### Verified `Moodle-Web-VM` OS & Network State (`Step 4A` — Completed)
+- **OS & Kernel:** Ubuntu `26.04.1 LTS` (`Linux 7.0.0-48-generic x86_64`)
+- **Hostname & User:** `moodle-web-vm`, user `songvansak`
+- **Network (`enp1s0`):** [Static IP](#static-ip) `192.168.20.10/24`, [Gateway](#gateway) `192.168.20.1`, [DNS](#dns) `1.1.1.1`
+- **Disk Layout ([LVM](#lvm)):** `25 GB` virtual disk (`/dev/vda`), `ubuntu-lv` `/` `11.5 GB` (`ext4`), `/boot` `2.0 GB` (`ext4`), `11.5 GB` free in `ubuntu-vg`
+- **Remote Access:** `OpenSSH` server installed
+- **`Database-VM` (`Step 4B` — Completed):** Ubuntu `26.04.1 LTS`, hostname `database-vm`, user `songvansak`, [Static IP](#static-ip) `192.168.30.10/24` ([Gateway](#gateway) `192.168.30.1`, [DNS](#dns) `1.1.1.1`), `20 GB` virtual disk, `OpenSSH` server installed, verified `ssh songvansak@192.168.30.10`.
+
+### Host Routes & [SSH](#ssh) Access (CachyOS `fish`)
+Added routes on CachyOS so the host can reach both isolated subnets through [`pfSense-Firewall`](#pfsense) (`192.168.56.2`), and verified SSH login to `Moodle-Web-VM`:
+```fish
+sudo ip route replace 192.168.20.0/24 via 192.168.56.2
+sudo ip route replace 192.168.30.0/24 via 192.168.56.2
+ssh songvansak@192.168.20.10
+```
+
+---
+
+## 10. Moodle 5.2 Web Server Setup (`Instruction.md` Step 6 — `Moodle-Web-VM`)
+
+### Commands Run (`bash` on `moodle-web-vm`)
+1. **Install Apache, PHP, Git, and Moodle PHP extensions:**
+   ```bash
+   sudo apt update && sudo apt install -y apache2 git libapache2-mod-php php php-mysql php-xml php-mbstring php-curl php-zip php-gd php-intl php-soap
+   ```
+   - Verified **PHP `8.5.4`** (`php -v`) and **`sodium` extension enabled** (`php -m | grep -i sodium`).
+2. **Clone Moodle 5.2 (`MOODLE_502_STABLE`) and create [`moodledata`](#moodledata):**
+   ```bash
+   sudo git clone --depth 1 -b MOODLE_502_STABLE https://github.com/moodle/moodle.git /var/www/html/moodle
+   sudo mkdir -p /var/moodledata && sudo chown -R www-data:www-data /var/moodledata && sudo chmod 770 /var/moodledata
+   ```
+   - Checked `/var/www/html/moodle/public/admin/environment.xml`: requires PHP `>= 8.3.0` and MariaDB `>= 10.11.0`.
+3. **Update [`php.ini` (`max_input_vars = 5000`)](#php-configuration-phpini):**
+   ```bash
+   sudo sed -i 's/^;\?\s*max_input_vars\s*=.*/max_input_vars = 5000/' /etc/php/8.5/apache2/php.ini /etc/php/8.5/cli/php.ini
+   grep -n '^max_input_vars' /etc/php/8.5/apache2/php.ini /etc/php/8.5/cli/php.ini
+   ```
+   - Verified `max_input_vars = 5000` at line `421` in both files.
+4. **Configure [Apache VirtualHost (`DocumentRoot /var/www/html/moodle/public`)](#apache-virtualhost-and-documentroot):**
+   ```bash
+   printf '<VirtualHost *:80>\n    ServerName moodle.school.local\n    DocumentRoot /var/www/html/moodle/public\n    <Directory /var/www/html/moodle/public>\n        AllowOverride All\n        Require all granted\n    </Directory>\n    ErrorLog ${APACHE_LOG_DIR}/moodle_error.log\n    CustomLog ${APACHE_LOG_DIR}/moodle_access.log combined\n</VirtualHost>\n' | sudo tee /etc/apache2/sites-available/moodle.conf >/dev/null
+   sudo a2enmod rewrite && sudo a2dissite 000-default && sudo a2ensite moodle && sudo apache2ctl configtest && sudo systemctl restart apache2
+   ```
+   - Verified `apache2ctl configtest` returned `Syntax OK`.
+5. **Configure Moodle [Cron](#cron) job (`www-data` crontab):**
+   ```bash
+   CRON_PATH=$(ls /var/www/html/moodle/public/admin/cli/cron.php /var/www/html/moodle/admin/cli/cron.php 2>/dev/null | head -n 1) && echo "* * * * * /usr/bin/php $CRON_PATH >/dev/null" | sudo crontab -u www-data - && sudo crontab -u www-data -l
+   ```
+   - Verified `* * * * * /usr/bin/php /var/www/html/moodle/admin/cli/cron.php >/dev/null` is active for `www-data`.
+
+### Moodle Web Server — Data & Configuration Storage Paths
+| Component | Path on `Moodle-Web-VM` | Purpose |
+|---|---|---|
+| **Moodle Codebase** | `/var/www/html/moodle` | Git clone of `MOODLE_502_STABLE` application source |
+| **Web Root ([DocumentRoot](#apache-virtualhost-and-documentroot))** | `/var/www/html/moodle/public` | Publicly served directory in Moodle 5.2 |
+| **Uploaded & Cached Files ([`moodledata`](#moodledata))** | `/var/moodledata` | Non-webroot data directory (`www-data:www-data`, `770`) |
+| **PHP Config ([`php.ini`](#php-configuration-phpini))** | `/etc/php/8.5/apache2/php.ini`, `/etc/php/8.5/cli/php.ini` | PHP runtime settings (`max_input_vars = 5000`) |
+| **Apache Site Config** | `/etc/apache2/sites-available/moodle.conf` | [VirtualHost](#apache-virtualhost-and-documentroot) for `moodle.school.local` |
+| **Apache Logs** | `/var/log/apache2/moodle_error.log`, `/var/log/apache2/moodle_access.log` | Web server error and access logs |
+| **Moodle [Cron](#cron)** | `/var/www/html/moodle/admin/cli/cron.php` (`www-data` crontab) | Runs Moodle background tasks every minute |
+
+---
+
+## 11. MariaDB Database Server Setup (`Instruction.md` Step 5 — `Database-VM`)
+
+### Commands Run (`bash` on `database-vm`)
+1. **Install [MariaDB](#mariadb) Server:**
+   ```bash
+   sudo apt update && sudo apt install -y mariadb-server
+   ```
+2. **Bind MariaDB to `192.168.30.10` and verify port [`3306`](#common-ports):**
+   ```bash
+   sudo sed -i 's/^bind-address\s*=.*/bind-address = 192.168.30.10/' /etc/mysql/mariadb.conf.d/50-server.cnf
+   sudo systemctl restart mariadb
+   grep -n '^bind-address' /etc/mysql/mariadb.conf.d/50-server.cnf
+   ss -tlnp | grep 3306
+   ```
+   - Verified [`bind-address`](#bind-address) `= 192.168.30.10` (line `27`) and `LISTEN 192.168.30.10:3306`.
+   - Added `skip-name-resolve` (line `28` of `/etc/mysql/mariadb.conf.d/50-server.cnf`) so MariaDB does not attempt reverse-DNS lookups on `192.168.20.10` when `DBNET` is isolated from DNS/internet — verified drop in `https://zenbook-14.tail8a5773.ts.net` response time from `10.078s` to `0.072s` (`HTTP 303`).
+3. **Create the `moodle` database ([`utf8mb4`](#utf8mb4)) and `moodleuser` (restricted to `192.168.20.10`):**
+   ```bash
+   sudo mariadb -e "CREATE DATABASE IF NOT EXISTS moodle DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci; CREATE USER IF NOT EXISTS 'moodleuser'@'192.168.20.10' IDENTIFIED BY '<strong-password>'; GRANT ALL PRIVILEGES ON moodle.* TO 'moodleuser'@'192.168.20.10'; FLUSH PRIVILEGES; SHOW DATABASES; SELECT User, Host FROM mysql.user WHERE User='moodleuser';"
+   ```
+   - Verified `moodle` database exists and `'moodleuser'@'192.168.20.10'` is authorized only from `Moodle-Web-VM`.
+
+### Database Server — Data & Configuration Storage Paths
+| Component | Path on `Database-VM` | Purpose |
+|---|---|---|
+| **MariaDB Server Config** | `/etc/mysql/mariadb.conf.d/50-server.cnf` | Sets [`bind-address`](#bind-address) `= 192.168.30.10` and server defaults |
+| **Moodle Database Data** | `/var/lib/mysql/moodle` | Stores all Moodle database tables and records (`mdl_*`) |
+| **MariaDB Logs** | `/var/log/mysql/` | Database error and diagnostic logs |
+
+---
+
+## 12. Moodle Web Setup, Synthetic Records & Firewall Tightening (`Instruction.md` Step 7 — Completed)
+
+### 1. Host Name Resolution (CachyOS `fish`)
+Mapped `moodle.school.local` to `Moodle-Web-VM` (`192.168.20.10`):
+```fish
+echo "192.168.20.10 moodle.school.local" | sudo tee -a /etc/hosts
+```
+
+### 2. PHP 8.5 [PCRE JIT](#pcre-jit) Fix (`Moodle-Web-VM`)
+Silenced the Ubuntu 26.04 AppArmor/PCRE JIT memory allocation warning during `install.php`:
+```bash
+echo "pcre.jit = 0" | sudo tee /etc/php/8.5/apache2/conf.d/99-moodle.ini && sudo systemctl restart apache2
+```
+
+### 3. Moodle [`config.php`](#configphp) & Web Installer (`Moodle-Web-VM`)
+- Created `/var/www/html/moodle/config.php` (`root:www-data`, `chmod 640`) connecting Moodle (`http://moodle.school.local`, `/var/moodledata`) to MariaDB at `192.168.30.10:3306` (`moodle` DB, `moodleuser`, `mdl_` prefix, `utf8mb4_unicode_ci`).
+- Passed all minimum server checks in the web installer, initialized **`490` database tables** on `Database-VM`, and configured the `admin` account and site **`FCDS School Moodle`** (`FCDS-LMS`).
+
+### 4. [Synthetic Data](#synthetic-data) Generation (`Moodle-Web-VM`)
+Used Moodle's CLI test course generator (`cfg.php` + `maketestcourse.php`) to populate synthetic courses, users, enrollments, and files in `/var/moodledata/filedir`:
+```bash
+CFG=$(ls /var/www/html/moodle/admin/cli/cfg.php /var/www/html/moodle/public/admin/cli/cfg.php 2>/dev/null | head -n 1) && GEN=$(ls /var/www/html/moodle/public/admin/tool/generator/cli/maketestcourse.php /var/www/html/moodle/admin/tool/generator/cli/maketestcourse.php 2>/dev/null | head -n 1) && sudo -u www-data php "$CFG" --name=debug --set=32767 && sudo -u www-data php "$GEN" --shortname=FCDS101 --size=XS --fixeddataset && sudo -u www-data php "$GEN" --shortname=NETSEC201 --size=XS --fixeddataset && sudo -u www-data php "$CFG" --name=debug --set=0
+```
+
+### 5. Firewall Tightening (`pfSense-Firewall`)
+In `https://192.168.56.2` → **Firewall → Rules**:
+- Disabled temporary outbound internet rules on both **DMZ** and **DBNET** tabs and clicked **Apply Changes**.
+- Active cross-zone traffic is now strictly limited to **`Allow Moodle to MariaDB`** (`192.168.20.10` → `192.168.30.10`, [TCP](#tcp-and-udp) [`3306`](#common-ports)) on `DMZ`, with zero outbound rules on `DBNET`.
+
+### 6. Verified Evidence (`Database-VM`)
+```bash
+sudo mariadb moodle -e "SELECT id, shortname, fullname FROM mdl_course; SELECT COUNT(*) AS total_users FROM mdl_user; SELECT COUNT(*) AS total_tables FROM information_schema.tables WHERE table_schema='moodle';" && (ping -c 2 -W 2 1.1.1.1 || echo "DBNET internet BLOCKED as expected!")
+```
+- **Courses (`mdl_course`):** `4` rows (`FCDS-LMS`, `go on`, `FCDS101`, `NETSEC201`)
+- **Users (`mdl_user`):** `3` rows
+- **Tables (`moodle` schema):** `490` tables
+- **Network Isolation:** `ping 1.1.1.1` from `Database-VM` returned **`100% packet loss`** (`DBNET internet BLOCKED as expected!`), while `http://moodle.school.local` remains reachable from the CachyOS host.
+
+---
+
+## 13. Private Team Access via Tailscale HTTPS (`tailscale serve`)
+
+### Architecture
+[Tailscale](#tailscale-and-tailnet) runs on the **CachyOS host** (`zenbook-14`, `100.76.195.76`) using [`tailscale serve`](#tailscale-serve) to terminate HTTPS and proxy traffic to `http://192.168.20.10:80` through [`pfSense-Firewall`](#pfsense). This keeps both `DMZ` and `DBNET` 100% isolated from the public internet while giving you and your teammates encrypted private HTTPS access.
+
+### Commands Run on CachyOS (`fish`)
+1. **Install Tailscale, allow `tailscale0` in UFW, and join Tailnet:**
+   ```fish
+   sudo pacman -S tailscale
+   sudo systemctl enable --now tailscaled
+   sudo ufw allow in on tailscale0
+   sudo tailscale up
+   ```
+2. **Enable MagicDNS & HTTPS Certificates** in Tailscale Admin Console (`Network → DNS`).
+3. **Start persistent HTTPS proxy to `Moodle-Web-VM`:**
+   ```fish
+   sudo tailscale serve --bg http://192.168.20.10:80
+   tailscale serve status
+   ```
+   - Verified `https://zenbook-14.tail8a5773.ts.net (tailnet only)` → `proxy http://192.168.20.10:80`.
+
+### Update Moodle [`config.php`](#configphp) (`Moodle-Web-VM`)
+Updated `$CFG->wwwroot` to the Tailscale HTTPS URL, added [`$CFG->sslproxy = true;`](#sslproxy), and purged Moodle caches:
+```bash
+sudo sed -i -e "s|http://moodle.school.local|https://zenbook-14.tail8a5773.ts.net|g" -e "/sslproxy/d" -e "/wwwroot/a \$CFG->sslproxy = true;" /var/www/html/moodle/config.php
+sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
+```
+- Verified `$CFG->wwwroot = 'https://zenbook-14.tail8a5773.ts.net';` and `$CFG->sslproxy = true;`.
+
+### Startup Helper & Teammate Sharing
+- **Startup Helper (`libvirt/start-lab.fish` & `libvirt/fcds-lab.service`):** Starts all 3 VMs (`pfSense-Firewall`, `Database-VM`, `Moodle-Web-VM`), waits for `virbr-mgmt` if needed, restores CachyOS routes (`192.168.20.0/24` and `192.168.30.0/24` via `192.168.56.2`), and prints `tailscale serve status`. Can be run manually or enabled on boot via `fcds-lab.service`.
+- **Teammate Access:** Shared via **Tailscale Node Sharing** (`zenbook-14` → `...` → `Share...` in Tailscale Admin Console) so all 4 team members can access Moodle on Tailscale's free plan without exposing other host devices.
+
+---
+
+## 14. Data & Configuration Storage Summary (Moodle & Database Lead)
+
+| Machine | Component | Exact Path | Permissions / Owner | What Is Stored |
+|---|---|---|---|---|
+| **Moodle-Web-VM** | Moodle Codebase | `/var/www/html/moodle` | `root:root` (`755`) | `MOODLE_502_STABLE` PHP source files |
+| **Moodle-Web-VM** | Web Root ([DocumentRoot](#apache-virtualhost-and-documentroot)) | `/var/www/html/moodle/public` | `root:root` (`755`) | Public web entrypoints served by Apache |
+| **Moodle-Web-VM** | Moodle Config ([`config.php`](#configphp)) | `/var/www/html/moodle/config.php` | `root:www-data` (`640`) | DB host (`192.168.30.10`), credentials, `wwwroot` (`https://zenbook-14.tail8a5773.ts.net`), [`sslproxy = true`](#sslproxy), `dataroot` |
+| **Moodle-Web-VM** | Moodle Data ([`moodledata`](#moodledata)) | `/var/moodledata` (`filedir/`) | `www-data:www-data` (`770`) | Uploaded course files, caches, and sessions (outside webroot) |
+| **Moodle-Web-VM** | Apache VirtualHost | `/etc/apache2/sites-available/moodle.conf` | `root:root` (`644`) | `moodle.school.local` HTTP config & log paths |
+| **Moodle-Web-VM** | PHP Config ([`php.ini`](#php-configuration-phpini)) | `/etc/php/8.5/apache2/php.ini`, `conf.d/99-moodle.ini` | `root:root` (`644`) | `max_input_vars = 5000`, `pcre.jit = 0` |
+| **Moodle-Web-VM** | Moodle [Cron](#cron) | `www-data` crontab (`/var/www/html/moodle/admin/cli/cron.php`) | `www-data` | Scheduled background tasks running every minute |
+| **Database-VM** | MariaDB Config | `/etc/mysql/mariadb.conf.d/50-server.cnf` | `root:root` (`644`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve` |
+| **Database-VM** | Moodle Database Data | `/var/lib/mysql/moodle` | `mysql:mysql` | All `490` Moodle tables (`mdl_course`, `mdl_user`, etc.) |
+| **Database-VM** | MariaDB Logs | `/var/log/mysql/` | `mysql:adm` | Database error and diagnostic logs |
+| **CachyOS Host** | Local DNS Mapping | `/etc/hosts` | `root:root` (`644`) | `192.168.20.10 moodle.school.local` |
+| **CachyOS Host** | VM Disks & Networks | `/var/lib/libvirt/images/*.qcow2`, `libvirt/networks/*.xml` | `libvirt-qemu` / repo | Thin-provisioned VM disks & reproducible network XMLs |
+| **CachyOS Host** | Lab Startup Script & Tailscale | `libvirt/start-lab.fish`, `libvirt/fcds-lab.service`, [`tailscale serve`](#tailscale-serve) | `songvansak` / `systemd` / `tailscaled` | Auto-start/manual VM & route startup + `https://zenbook-14.tail8a5773.ts.net` proxy |
+
+---
+
+## 15. Progress Checklist (`Instruction.md`)
 - [x] **Step 1:** Host VM software (`libvirt`, `virt-manager`, `qemu-desktop`) & UFW `virbr0`
 - [x] **Step 2:** Virtual networks (`default`, `management`, `dmz`, `dbnet`) & repo configs
 - [x] **Step 3A:** Install `pfSense 2.9.2-RELEASE`, detach `pfsense-installer.img`, and boot from `pfSense-Firewall.qcow2`
 - [x] **Step 3B:** Assign `em0`–`em3` interfaces and static IPs (`192.168.56.2`, `192.168.20.1`, `192.168.30.1`)
 - [x] **Step 3C:** Complete pfSense Web UI Setup Wizard, rename `OPT1`/`OPT2` → `DMZ`/`DBNET`, and apply firewall rules
-- [ ] **Step 4:** Complete Ubuntu Server installation on `Database-VM` (`192.168.30.10`) and `Moodle-Web-VM` (`192.168.20.10`) *(next)*
-- [ ] **Step 5:** Install & configure MariaDB on `Database-VM`
-- [ ] **Step 6:** Install Apache, PHP, and Moodle 5.2 on `Moodle-Web-VM`
-- [ ] **Step 7:** Add CachyOS DMZ route (`192.168.20.0/24 via 192.168.56.2`) + `/etc/hosts` and open `http://moodle.school.local`
+- [x] **Step 4:** Ubuntu Server `26.04.1 LTS` installed on `Moodle-Web-VM` (`192.168.20.10`) and `Database-VM` (`192.168.30.10`)
+- [x] **Step 5:** MariaDB installed and configured on `Database-VM` (`moodle` DB + `'moodleuser'@'192.168.20.10'`)
+- [x] **Step 6:** Apache, PHP `8.5.4`, Moodle `5.2`, and cron job configured on `Moodle-Web-VM`
+- [x] **Step 7:** Web installer completed (`490` tables), synthetic records generated (`FCDS101`, `NETSEC201`), pfSense outbound rules tightened, and DBNET isolation verified
+- [x] **Tailscale Private HTTPS Access:** `https://zenbook-14.tail8a5773.ts.net` via `tailscale serve` + `config.php` (`sslproxy = true`) + `libvirt/start-lab.fish`
 
 ---
 
-## 10. Technical Glossary
+## 16. Technical Glossary
 
 ### QEMU
 **Quick Emulator** — the core open-source emulator/hypervisor that creates virtual hardware (virtual CPUs, memory, disk controllers, and network cards) for each VM.
@@ -395,3 +598,53 @@ Numbers identifying which service/app receives network traffic on an IP:
 - **`80`**: HTTP (unencrypted web traffic, e.g., initial Moodle setup).
 - **`443`**: HTTPS (encrypted web traffic, e.g., pfSense Web UI).
 - **`3306`**: MySQL / MariaDB database port (opened *only* from `192.168.20.10` → `192.168.30.10`).
+
+### SSH
+**Secure Shell** — encrypted remote terminal protocol (TCP port `22`) used to connect from your CachyOS terminal into `Moodle-Web-VM` (`192.168.20.10`) and `Database-VM` (`192.168.30.10`) for easy copy-paste administration.
+
+### LVM
+**Logical Volume Manager** — Ubuntu Server's default disk layer (`ubuntu-vg` volume group, `ubuntu-lv` logical volume) that allows resizing `/` later without reformatting the disk.
+
+### Apache VirtualHost and DocumentRoot
+- **VirtualHost**: An Apache configuration block (`/etc/apache2/sites-available/moodle.conf`) that maps a domain name (`moodle.school.local`) to a specific directory and log files.
+- **DocumentRoot**: The folder Apache serves over HTTP (`/var/www/html/moodle/public` in Moodle 5.2).
+
+### moodledata
+Moodle's dedicated data directory (`/var/moodledata`) stored **outside** the Apache `DocumentRoot` so uploaded course files, caches, and sessions cannot be fetched directly via URL.
+
+### PHP Configuration (php.ini)
+- **`php.ini`**: PHP's main configuration file (separate files for Apache `apache2/php.ini` and command-line `cli/php.ini`).
+- **`max_input_vars`**: Maximum number of form fields PHP accepts in a single request; Moodle 5.2 requires `5000` or higher for large admin/course forms.
+
+### www-data
+The unprivileged Linux service user and group that Apache (`apache2`) runs as on Ubuntu. Giving `www-data` ownership of `/var/moodledata` (`770`) lets Moodle read/write uploads without running as `root`.
+
+### MariaDB
+An open-source relational database management system (fork of MySQL) running on `Database-VM` (`192.168.30.10:3306`) that stores Moodle's structured data (users, courses, grades, and settings).
+
+### bind-address
+A MariaDB/MySQL setting in `/etc/mysql/mariadb.conf.d/50-server.cnf` that controls which network IP the database listens on. Changing it from `127.0.0.1` to `192.168.30.10` allows `Moodle-Web-VM` to connect over `dbnet`.
+
+### utf8mb4
+Full 4-byte UTF-8 character encoding (`utf8mb4_unicode_ci`) required by Moodle so the database can store all international characters, math symbols, and emojis cleanly.
+
+### Cron
+A Linux scheduled-task runner (`crontab`) that executes `/var/www/html/moodle/admin/cli/cron.php` every minute as `www-data` to handle Moodle notifications, cleanups, and background jobs.
+
+### config.php
+Moodle's core configuration file (`/var/www/html/moodle/config.php`) storing the database connection (`dbhost`, `dbname`, `dbuser`, `dbpass`), `wwwroot` URL, and `dataroot` (`/var/moodledata`). Locked to `root:www-data` (`640`) so non-privileged users cannot read database credentials.
+
+### PCRE JIT
+**Perl-Compatible Regular Expressions Just-In-Time** compiler in PHP. Disabling it (`pcre.jit = 0` in `99-moodle.ini`) avoids memory-allocation warnings under stricter Linux security profiles on Ubuntu 26.04.
+
+### Synthetic Data
+Fake/test records (courses like `FCDS101` and `NETSEC201`, dummy users, activities, and generated files) created purely for lab testing and security demonstrations so no real student or personal data is ever exposed.
+
+### Tailscale and Tailnet
+**Tailscale** is a zero-config WireGuard mesh VPN; a **Tailnet** is your private encrypted network connecting only your authorized devices and teammates invited via **Node Sharing**.
+
+### tailscale serve
+A built-in Tailscale reverse proxy that provides automatic HTTPS certificates (`https://zenbook-14.tail8a5773.ts.net`) inside your private Tailnet and forwards traffic to an internal HTTP port (`http://192.168.20.10:80`).
+
+### sslproxy
+A Moodle `config.php` setting (`$CFG->sslproxy = true;`) telling Moodle that HTTPS is terminated at an upstream reverse proxy (`tailscale serve`), so Moodle generates `https://` links without causing redirect loops.
