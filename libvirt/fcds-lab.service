@@ -1,0 +1,12 @@
+[Unit]
+Description=FCDS 3-VM Moodle Lab & Host Routes
+After=network-online.target libvirtd.service tailscaled.service
+Wants=network-online.target libvirtd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/fish /home/songvansak/School/FCDS_Project/libvirt/start-lab.fish
+
+[Install]
+WantedBy=multi-user.target
