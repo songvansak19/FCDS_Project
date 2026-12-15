@@ -430,7 +430,8 @@ CFG=$(ls /var/www/html/moodle/admin/cli/cfg.php /var/www/html/moodle/public/admi
 ### 5. Firewall Tightening (`pfSense-Firewall`)
 In `https://192.168.56.2` → **Firewall → Rules**:
 - Disabled temporary outbound internet rules on both **DMZ** and **DBNET** tabs and clicked **Apply Changes**.
-- Active cross-zone traffic is now strictly limited to **`Allow Moodle to MariaDB`** (`192.168.20.10` → `192.168.30.10`, [TCP](#tcp-and-udp) [`3306`](#common-ports)) on `DMZ`, with zero outbound rules on `DBNET`.
+- Added an explicit **`Reject`** (`IPv4 Any`, `DMZ subnets` → `Any`, *Reject DMZ outbound cleanly*) rule at the bottom of the **DMZ** tab (below `Allow Moodle to MariaDB`) so outbound internet remains 100% blocked while Moodle receives an instant rejection (`< 1 ms`) instead of hanging on silent-drop DNS/update timeouts.
+- Active cross-zone traffic is strictly limited to **`Allow Moodle to MariaDB`** (`192.168.20.10` → `192.168.30.10`, [TCP](#tcp-and-udp) [`3306`](#common-ports)) on `DMZ`, with zero outbound rules on `DBNET`.
 
 ### 6. Verified Evidence (`Database-VM`)
 ```bash
@@ -484,10 +485,10 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 |---|---|---|---|---|
 | **Moodle-Web-VM** | Moodle Codebase | `/var/www/html/moodle` | `root:root` (`755`) | `MOODLE_502_STABLE` PHP source files |
 | **Moodle-Web-VM** | Web Root ([DocumentRoot](#apache-virtualhost-and-documentroot)) | `/var/www/html/moodle/public` | `root:root` (`755`) | Public web entrypoints served by Apache |
-| **Moodle-Web-VM** | Moodle Config ([`config.php`](#configphp)) | `/var/www/html/moodle/config.php` | `root:www-data` (`640`) | DB host (`192.168.30.10`), credentials, `wwwroot` (`https://zenbook-14.tail8a5773.ts.net`), [`sslproxy = true`](#sslproxy), `dataroot` |
+| **Moodle-Web-VM** | Moodle Config ([`config.php`](#configphp)) | `/var/www/html/moodle/config.php` | `root:www-data` (`640`) | DB host (`192.168.30.10`), credentials, `wwwroot` (`https://zenbook-14.tail8a5773.ts.net`), [`sslproxy = true`](#sslproxy), `disableupdatenotifications`, `dataroot` |
 | **Moodle-Web-VM** | Moodle Data ([`moodledata`](#moodledata)) | `/var/moodledata` (`filedir/`) | `www-data:www-data` (`770`) | Uploaded course files, caches, and sessions (outside webroot) |
 | **Moodle-Web-VM** | Apache VirtualHost | `/etc/apache2/sites-available/moodle.conf` | `root:root` (`644`) | `moodle.school.local` HTTP config & log paths |
-| **Moodle-Web-VM** | PHP Config ([`php.ini`](#php-configuration-phpini)) | `/etc/php/8.5/apache2/php.ini`, `conf.d/99-moodle.ini` | `root:root` (`644`) | `max_input_vars = 5000`, `pcre.jit = 0` |
+| **Moodle-Web-VM** | PHP Config ([`php.ini`](#php-configuration-phpini)) | `/etc/php/8.5/apache2/php.ini`, `conf.d/99-moodle.ini` | `root:root` (`644`) | `max_input_vars = 5000`, `pcre.jit = 0`, OPcache (`256 MB`, `30000` files, `validate_timestamps = 0`) |
 | **Moodle-Web-VM** | Moodle [Cron](#cron) | `www-data` crontab (`/var/www/html/moodle/admin/cli/cron.php`) | `www-data` | Scheduled background tasks running every minute |
 | **Database-VM** | MariaDB Config | `/etc/mysql/mariadb.conf.d/50-server.cnf` | `root:root` (`644`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve` |
 | **Database-VM** | Moodle Database Data | `/var/lib/mysql/moodle` | `mysql:mysql` | All `490` Moodle tables (`mdl_course`, `mdl_user`, etc.) |
