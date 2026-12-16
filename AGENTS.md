@@ -1,10 +1,10 @@
 ---
-summary: Always keep SETUP_LOG.md updated in detail after every completed step or milestone in FCDS_Project.
+summary: Always keep docs/SETUP_LOG.md updated in detail after every completed step or milestone in FCDS_Project.
 ---
 
 # FCDS_Project Documentation Rules
 
-1. **Update `SETUP_LOG.md` Automatically:** After completing any step or significant milestone (VM creation, OS install, network/firewall rule changes, MariaDB/Moodle setup, synthetic data creation, or verification), update `SETUP_LOG.md` immediately without waiting to be asked.
+1. **Update `docs/SETUP_LOG.md` Automatically:** After completing any step or significant milestone (VM creation, OS install, network/firewall rule changes, MariaDB/Moodle setup, synthetic data creation, or verification), update `docs/SETUP_LOG.md` immediately without waiting to be asked.
 2. **Include Full Detail:** For every logged step, record:
    - Exact commands or UI settings applied.
    - Plain-English explanations of what each command, flag, or configuration setting means.

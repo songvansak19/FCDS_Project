@@ -19,6 +19,6 @@ switch $action
         echo "→ Current Moodle Account Lockout settings:"
         ssh -t songvansak@192.168.20.10 "echo -n 'lockoutthreshold: '; sudo -u www-data php $cfg --name=lockoutthreshold; echo -n 'lockoutwindow:    '; sudo -u www-data php $cfg --name=lockoutwindow; echo -n 'lockoutduration:  '; sudo -u www-data php $cfg --name=lockoutduration"
     case '*'
-        echo "Usage: ~/School/FCDS_Project/security/toggle-lockout.fish [on|off|status]"
+        echo "Usage: ~/School/FCDS_Project/scope2-security/toggle-lockout.fish [on|off|status]"
         exit 1
 end

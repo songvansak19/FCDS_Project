@@ -37,7 +37,7 @@ else
     set_color normal
     echo "       Result:   HTTP $c1 (expected 200)"
     echo "       Meaning:  Public internet users cannot reach Moodle (HTTP 000 = timeout or Funnel/VM offline)."
-    set_color yellow; echo "       Fix Hint: Run 'tailscale funnel status' and '~/School/FCDS_Project/libvirt/start-lab.fish'."
+    set_color yellow; echo "       Fix Hint: Run 'tailscale funnel status' and '~/School/FCDS_Project/scope1-infrastructure/libvirt/start-lab.fish'."
     set_color normal
 end
 echo ""

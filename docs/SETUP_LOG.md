@@ -48,8 +48,8 @@ sudo ufw route allow in on virbr0
 
 ### Network & VM Architecture Diagram
 
-![FCDS Project Network Architecture](./network_architecture.png)
-*(Editable vector source: [`network_architecture.svg`](./network_architecture.svg))*
+![FCDS Project Network Architecture](./diagrams/network_architecture.png)
+*(Editable vector source: [`network_architecture.svg`](./diagrams/network_architecture.svg))*
 
 ```mermaid
 flowchart TB
@@ -518,6 +518,34 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
    - Enabled `file_key_management` plugin with `innodb_encrypt_tables = ON`, `innodb_encrypt_log = ON`, and `innodb_encryption_threads = 2` in `/etc/mysql/mariadb.conf.d/70-encryption.cnf`.
    - **Verified Live:** `INNODB_TABLESPACES_ENCRYPTION` confirmed all **`509` tablespaces** encrypted (`ENCRYPTION_SCHEME = 1`), zero plaintext found in `/var/lib/mariadb/moodle/mdl_user.ibd`, and Moodle HTTPS responds `HTTP 200` (`0.274s`).
    - *(Note: Losing `/etc/mysql/encryption/` makes encrypted `.ibd` files permanently unreadable.)*
+6. **DBeaver Visual Admin Access (SSH `ed25519` Tunnel + TLS 1.3):**
+   - Created least-privilege `'dbadmin'@'192.168.30.10'` (`REQUIRE SSL`, `moodle.*` only) so DBeaver on CachyOS manages `moodle` visually through the existing SSH tunnel without opening any new firewall ports.
+
+### Password Hashing vs. MariaDB AES-256 Encryption Flow
+
+![Password Hashing and MariaDB AES-256 Encryption Flow](./diagrams/password_encryption_flow.png)
+*(Editable vector source: [`password_encryption_flow.svg`](./diagrams/password_encryption_flow.svg))*
+
+- **Flow 1 — Storing a Password (Write Path):**
+  1. The browser submits the password over **HTTPS (TLS 1.3)**.
+  2. **Moodle (PHP)** inside `/var/www/html/moodle/public/lib/moodlelib.php` (`hash_internal_user_password()`) immediately performs **one-way SHA-512 hashing** (`$6$rounds=10000$<salt>$<hash>`) and discards the plaintext password.
+  3. Moodle sends **only the hash** to `Database-VM` over **MariaDB TLS 1.3 (`TCP 3306`)** — MariaDB never sees the plaintext password.
+  4. **MariaDB's C++ engine** (`file_key_management` in `/etc/mysql/mariadb.conf.d/70-encryption.cnf`) encrypts the entire `.ibd` table file with **two-way AES-256** using `/etc/mysql/encryption/keyfile.enc` before writing to `/var/lib/mariadb/moodle/mdl_user.ibd`.
+- **Flow 2 — Verifying a Login (Read & Compare Path):**
+  1. When a user logs in, MariaDB decrypts `mdl_user.ibd` in RAM with `keyfile.enc` and returns the **stored hash** over TLS 1.3.
+  2. **Moodle** (`validate_internal_user_password()` / PHP `password_verify()`) extracts the same salt from the stored hash, re-hashes the typed password (`SHA-512 × 10,000` rounds), and compares both hashes in constant time.
+  3. **Match** → authenticated session created; **Mismatch** → login rejected (`3` failed attempts → `30 min` [Account Lockout](#account-lockout)).
+
+### 6-Layer Defense-in-Depth Security Summary
+
+| Layer | Component | What It Enforces | What It Stops |
+|---|---|---|---|
+| **1. Edge & Transport** | [Tailscale Funnel](#tailscale-funnel) + [Tailnet](#tailscale-and-tailnet) | Public **HTTPS (TLS 1.3 + Let's Encrypt)**; **WireGuard** VPN for Designated Admins; strips spoofed `Tailscale-User-Login` headers. | Wi-Fi/ISP sniffing, DNS spoofing, and HTTP header spoofing. |
+| **2. Network Gateway** | [`pfSense-Firewall`](#pfsense) + Isolated L2 Switches (`virbr-dmz`, `virbr-db`) | 4 segmented zones (`WAN`, `LAN`, `DMZ`, `DBNET`); `WAN` default deny; `LAN` restricted to `192.168.56.1`; `DMZ → DBNET` **TCP `3306` only**; outbound internet blocked/rejected. | External scans, direct DB exposure, lateral movement (`ping`/SSH between VMs), and reverse shells / data exfiltration. |
+| **3. Host Endpoint** | Dual [UFW](#ufw) + Hardened [SSH](#ssh) (`Moodle-Web-VM` & `Database-VM`) | Per-VM `UFW` (`80`/`22` on Web, `3306`/`22` on DB) + **SSH `ed25519` key-only** (`PasswordAuthentication no`, `PermitRootLogin no`). | SSH password brute-force and unauthorized local-network connections. |
+| **4. Web Server** | Apache 2 + PHP 8.5 (`Moodle-Web-VM`) | `/admin/*` restricted to 5 allowlisted Tailscale logins (`403`), `/.git` denied (`403`), `expose_php = Off`, security headers (`nosniff`, `SAMEORIGIN`, `Referrer-Policy`, `Permissions-Policy`), Slowloris `mod_reqtimeout`. | Unauthorized `/admin/*` access, `.git` leaks, clickjacking/MIME sniffing, and Slowloris DoS. |
+| **5. Application** | Moodle 5.2 + `admin_guard.php` | Hard-blocks `admin` login (username or email) with `403` and strips `$CFG->siteadmins` on non-designated devices; [Account Lockout](#account-lockout) (`3` tries → `30 min`); [`/var/moodledata`](#moodledata) outside webroot (`770`); [`config.php`](#configphp) (`640`); prepared statements. | Unauthorized admin login even with leaked credentials, brute-force, SQL injection, and direct upload access. |
+| **6. Database & Crypto** | [MariaDB](#mariadb) `11.8.6` (`Database-VM`) | Least-privilege `'moodleuser'@'192.168.20.10'` & `'dbadmin'@'192.168.30.10'` (`moodle.*` only); **TLS 1.3** (`TLS_AES_256_GCM_SHA384`, `REQUIRE SSL`); **InnoDB AES-256** at rest (`509` tables); **SHA-512** password hashes. | Internal SQL sniffing, unauthorized DB clients, stolen-disk data leaks, and password recovery from DB dumps. |
 
 ---
 
@@ -539,50 +567,56 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 | **CachyOS Host** | VM Disks & Networks | `/var/lib/libvirt/images/*.qcow2`, `libvirt/networks/*.xml` | `libvirt-qemu` / repo | Thin-provisioned VM disks & reproducible network XMLs |
 | **CachyOS Host** | Lab Startup Script & Tailscale | `libvirt/start-lab.fish`, `libvirt/fcds-lab.service`, `security/toggle-lockout.fish`, `security/verify-admin-lockdown.fish`, [`tailscale serve`](#tailscale-serve) | `songvansak` / `systemd` / `tailscaled` | Auto-start/manual VM & route startup, lockout toggle, lockdown verifier, & `https://zenbook-14.tail8a5773.ts.net` Funnel proxy |
 
-### Project Folder Skeleton & File Guide
+### Project Folder Skeleton & File Guide (Organized by Scope)
 
 ```text
 FCDS_Project/
 ├── .gitignore
 ├── AGENTS.md
-├── ATTACK_STRATEGIES.md
 ├── Instruction.md
 ├── README.md
-├── SETUP_LOG.md
-├── network_architecture.png
-├── network_architecture.svg
-├── libvirt/
-│   ├── fcds-lab.service
-│   ├── setup.fish
-│   ├── start-lab.fish
-│   └── networks/
-│       ├── dbnet.xml
-│       ├── dmz.xml
-│       └── management.xml
-└── security/
+├── docs/
+│   ├── SETUP_LOG.md
+│   └── diagrams/
+│       ├── network_architecture.png
+│       ├── network_architecture.svg
+│       ├── password_encryption_flow.png
+│       └── password_encryption_flow.svg
+├── scope1-infrastructure/
+│   └── libvirt/
+│       ├── fcds-lab.service
+│       ├── setup.fish
+│       ├── start-lab.fish
+│       └── networks/
+│           ├── dbnet.xml
+│           ├── dmz.xml
+│           └── management.xml
+└── scope2-security/
+    ├── ATTACK_STRATEGIES.md
     ├── admin_guard.php
     ├── toggle-lockout.fish
     └── verify-admin-lockdown.fish
 ```
 
-| File | What It Does |
-|---|---|
-| `.gitignore` | Excludes huge binary VM images (`*.qcow2`, `*.img`, `*.iso`) so Git stays lightweight and clean. |
-| `AGENTS.md` | Project rule instructing the AI assistant to keep `SETUP_LOG.md` updated automatically after every milestone. |
-| `ATTACK_STRATEGIES.md` | Scope 2 plan covering candidate attacks, the SSH/Moodle brute-force playbook, layered mitigations, and Before/After table. |
-| `Instruction.md` | Original project specification, architecture requirements, and team role assignments. |
-| `README.md` | Main GitHub landing page linking all docs, architecture diagram, and quick-start commands. |
-| `SETUP_LOG.md` | This complete step-by-step build log, data/config storage reference, diagrams, and clickable [Technical Glossary](#16-technical-glossary). |
-| `network_architecture.png` / `.svg` | High-res architecture diagram (`PNG`) and editable vector source (`SVG`) of all 4 zones, VMs, and firewall rules. |
-| `libvirt/fcds-lab.service` | `systemd` service unit that runs `start-lab.fish` automatically when your laptop boots. |
-| `libvirt/setup.fish` | Idempotent `fish` script to define, autostart, and start the 3 custom virtual switches from XML. |
-| `libvirt/start-lab.fish` | Starts all 3 VMs, restores CachyOS host routes (`192.168.20.0/24` & `.30.0/24`), and prints `tailscale serve status`. |
-| `libvirt/networks/management.xml` | Defines `virbr-mgmt` (`192.168.56.0/24`, host `.1`, [NAT](#nat)) for admin browser, [SSH](#ssh), and [Tailscale](#tailscale-and-tailnet). |
-| `libvirt/networks/dmz.xml` | Defines `virbr-dmz` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Moodle-Web-VM`. |
-| `libvirt/networks/dbnet.xml` | Defines `virbr-db` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Database-VM`. |
-| `security/admin_guard.php` | Deployed to `/var/www/html/moodle/admin_guard.php`; hard-blocks `admin` login (username or email) with `403` and strips `$CFG->siteadmins` for any non-designated device. |
-| `security/toggle-lockout.fish` | Switches Moodle [Account Lockout](#account-lockout) `on`, `off`, or checks `status` over SSH for Scope 2 demos. |
-| `security/verify-admin-lockdown.fish` | Automated 5-point live checker testing public student access, `admin` hard-block, header anti-spoofing, Tailscale Admin access, and [MariaDB](#mariadb) `3306` isolation. |
+| File | Scope | What It Does |
+|---|---|---|
+| `.gitignore` | Root | Excludes huge binary VM images (`*.qcow2`, `*.img`, `*.iso`) so Git stays lightweight and clean. |
+| `AGENTS.md` | Root | Project rule instructing the AI assistant to keep `docs/SETUP_LOG.md` updated automatically after every milestone. |
+| `Instruction.md` | Root | Original project specification, architecture requirements, and team role assignments. |
+| `README.md` | Root | Main GitHub landing page linking all Scope 1 & Scope 2 files, diagrams, and quick-start commands. |
+| `docs/SETUP_LOG.md` | Docs | This complete step-by-step build log, 6-layer security summary, data/config storage reference, and clickable [Technical Glossary](#16-technical-glossary). |
+| `docs/diagrams/network_architecture.png` / `.svg` | Docs | High-res architecture diagram (`PNG`) and editable vector source (`SVG`) of all 4 zones, VMs, and firewall rules. |
+| `docs/diagrams/password_encryption_flow.png` / `.svg` | Docs | Visual diagram (`PNG` / `SVG`) explaining Moodle SHA-512 password hashing vs. MariaDB AES-256 disk encryption and login verification. |
+| `scope1-infrastructure/libvirt/fcds-lab.service` | Scope 1 | `systemd` service unit that runs `start-lab.fish` automatically when your laptop boots. |
+| `scope1-infrastructure/libvirt/setup.fish` | Scope 1 | Idempotent `fish` script to define, autostart, and start the 3 custom virtual switches from XML. |
+| `scope1-infrastructure/libvirt/start-lab.fish` | Scope 1 | Starts all 3 VMs, restores CachyOS host routes (`192.168.20.0/24` & `.30.0/24`), and prints `tailscale serve status`. |
+| `scope1-infrastructure/libvirt/networks/management.xml` | Scope 1 | Defines `virbr-mgmt` (`192.168.56.0/24`, host `.1`, [NAT](#nat)) for admin browser, [SSH](#ssh), and [Tailscale](#tailscale-and-tailnet). |
+| `scope1-infrastructure/libvirt/networks/dmz.xml` | Scope 1 | Defines `virbr-dmz` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Moodle-Web-VM`. |
+| `scope1-infrastructure/libvirt/networks/dbnet.xml` | Scope 1 | Defines `virbr-db` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Database-VM`. |
+| `scope2-security/ATTACK_STRATEGIES.md` | Scope 2 | Scope 2 plan covering candidate attacks, the brute-force playbook, layered mitigations, and Before/After table. |
+| `scope2-security/admin_guard.php` | Scope 2 | Deployed to `/var/www/html/moodle/admin_guard.php`; hard-blocks `admin` login (username or email) with `403` and strips `$CFG->siteadmins` for any non-designated device. |
+| `scope2-security/toggle-lockout.fish` | Scope 2 | Switches Moodle [Account Lockout](#account-lockout) `on`, `off`, or checks `status` over SSH for Scope 2 demos. |
+| `scope2-security/verify-admin-lockdown.fish` | Scope 2 | Automated 5-point live checker testing public student access, `admin` hard-block, header anti-spoofing, Tailscale Admin access, and [MariaDB](#mariadb) `3306` isolation. |
 
 ---
 

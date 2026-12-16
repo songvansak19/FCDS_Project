@@ -6,7 +6,7 @@ Wants=network-online.target libvirtd.service
 [Service]
 Type=oneshot
 RemainAfterExit=yes
-ExecStart=/usr/bin/fish /home/songvansak/School/FCDS_Project/libvirt/start-lab.fish
+ExecStart=/usr/bin/fish /home/songvansak/School/FCDS_Project/scope1-infrastructure/libvirt/start-lab.fish
 
 [Install]
 WantedBy=multi-user.target
