@@ -444,10 +444,10 @@ sudo mariadb moodle -e "SELECT id, shortname, fullname FROM mdl_course; SELECT C
 
 ---
 
-## 13. Private Team Access via Tailscale HTTPS (`tailscale serve`)
+## 13. Public User Access (Tailscale Funnel) & Tailscale-Only Admin Access
 
 ### Architecture
-[Tailscale](#tailscale-and-tailnet) runs on the **CachyOS host** (`zenbook-14`, `100.76.195.76`) using [`tailscale serve`](#tailscale-serve) to terminate HTTPS and proxy traffic to `http://192.168.20.10:80` through [`pfSense-Firewall`](#pfsense). This keeps both `DMZ` and `DBNET` 100% isolated from the public internet while giving you and your teammates encrypted private HTTPS access.
+[Tailscale](#tailscale-and-tailnet) runs on the **CachyOS host** (`zenbook-14`, `100.76.195.76`) using [**Tailscale Funnel**](#tailscale-funnel) (`https://zenbook-14.tail8a5773.ts.net (Funnel on)`) to publish Moodle publicly for normal users/students over HTTPS without requiring Tailscale on their devices. At the same time, Apache on `Moodle-Web-VM` restricts `/admin/*` strictly to authenticated Tailscale users, while SSH (`22`), `pfSense-Firewall` (`443`), and `Database-VM` (`3306`) remain 100% private.
 
 ### Commands Run on CachyOS (`fish`)
 1. **Install Tailscale, allow `tailscale0` in UFW, and join Tailnet:**
@@ -457,13 +457,37 @@ sudo mariadb moodle -e "SELECT id, shortname, fullname FROM mdl_course; SELECT C
    sudo ufw allow in on tailscale0
    sudo tailscale up
    ```
-2. **Enable MagicDNS & HTTPS Certificates** in Tailscale Admin Console (`Network → DNS`).
-3. **Start persistent HTTPS proxy to `Moodle-Web-VM`:**
+2. **Enable MagicDNS, HTTPS Certificates & Tailscale Funnel** in Tailscale Admin Console (`Network → DNS` and `f/funnel`).
+3. **Publish Moodle publicly over HTTPS (`Tailscale Funnel`):**
    ```fish
-   sudo tailscale serve --bg http://192.168.20.10:80
-   tailscale serve status
+   sudo tailscale funnel --bg http://192.168.20.10:80
+   tailscale funnel status
    ```
-   - Verified `https://zenbook-14.tail8a5773.ts.net (tailnet only)` → `proxy http://192.168.20.10:80`.
+   - Verified `https://zenbook-14.tail8a5773.ts.net (Funnel on)` → `proxy http://192.168.20.10:80`.
+   - *(To turn off public Funnel anytime and return to Tailnet-only: `sudo tailscale funnel --https=443 off`.)*
+
+### Split Admin/Public Access, 4-Layer Admin Lockdown & Account Lockout
+- **Layer 1 — Apache `/admin` & `.git` Guard (`/etc/apache2/sites-available/moodle.conf`):**
+  - Added `<LocationMatch "^/admin">` requiring `expr "tolower(%{HTTP:Tailscale-User-Login}) in { 'songvansak19@github', 'kagekishi@github', 'sakvansong059@gmail.com', 'sreuvisal95@gmail.com' }"`. Tailscale automatically injects `Tailscale-User-Login` for authenticated Tailnet requests and strips spoofed headers on public Funnel traffic, returning **`403 Forbidden`** to both public users and any unapproved Tailscale accounts on `/admin/*`.
+  - Added `<LocationMatch "/\.git">` `Require all denied` to block `.git` exposure.
+- **Layer 2 — Moodle Application Guard (`/var/www/html/moodle/admin_guard.php`, `640` `root:www-data`):**
+  - Included from `config.php` before `lib/setup.php` (skips CLI scripts).
+  - Verifies `REMOTE_ADDR === '192.168.56.1'` AND `HTTP_TAILSCALE_USER_LOGIN` matches the Designated Admin Tailscale allowlist (`songvansak19@github`, `KageKishi@github`, `sakvansong059@gmail.com`, `sreuvisal95@gmail.com`).
+  - For all non-designated devices: strips `$CFG->siteadmins = '';` across all URLs and **hard-blocks `POST /login/index.php` for `admin` (or any email resolving to `admin` in `mdl_user`) with `HTTP 403 Forbidden`** — preventing admin login even if an attacker knows the exact credentials.
+- **Layer 3 — `Database-VM` Host [UFW](#ufw) Firewall:**
+  - `ufw default deny incoming`, `allow from 192.168.20.10 to any port 3306 proto tcp`, `allow from 192.168.56.1 to any port 22 proto tcp`.
+- **Layer 4 — `pfSense-Firewall` LAN Hardening:**
+  - Restricted the `LAN` `IPv4 *` Allow rule from `LAN subnets` to single host **`192.168.56.1`** (CachyOS Admin host only).
+- **Moodle [Account Lockout](#account-lockout) & Switchable Helper (`security/toggle-lockout.fish`):**
+  - Enabled `lockoutthreshold = 3`, `lockoutwindow = 1800`, `lockoutduration = 1800` via `admin/cli/cfg.php`.
+  - Created `security/toggle-lockout.fish` (`on` / `off` / `status`) so lockout can be toggled easily for Scope 2 demos.
+- **Verified Live Test Results (`security/verify-admin-lockdown.fish`):**
+  - Public [Tailscale Funnel](#tailscale-funnel) (`103.84.155.153`) `POST /login/index.php` (`username=admin`) → **`HTTP 403 Forbidden`** (hard-blocked)
+  - Public [Tailscale Funnel](#tailscale-funnel) (`103.84.155.153`) `/admin/` (no header & **spoofed** `Tailscale-User-Login: songvansak19@github`) → **`HTTP 403 Forbidden`** (confirms Tailscale strips untrusted identity headers)
+  - `songvansak19@github` (Tailnet) `/admin/` → **`HTTP 303`** (allowed)
+  - Direct TCP `192.168.30.10:3306` from CachyOS (`192.168.56.1`) → **BLOCKED** (enforced by `Database-VM` UFW)
+  - `/.git/HEAD` → **`HTTP 403 Forbidden`** (`0.004s`)
+  - **Defense-in-Depth Note:** Because `/login/index.php` is shared for normal students over public Funnel, always keep a strong private `admin` password and [Account Lockout](#account-lockout) enabled (`security/toggle-lockout.fish on`).
 
 ### Update Moodle [`config.php`](#configphp) (`Moodle-Web-VM`)
 Updated `$CFG->wwwroot` to the Tailscale HTTPS URL, added [`$CFG->sslproxy = true;`](#sslproxy), and purged Moodle caches:
@@ -475,7 +499,7 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 
 ### Startup Helper & Teammate Sharing
 - **Startup Helper (`libvirt/start-lab.fish` & `libvirt/fcds-lab.service`):** Starts all 3 VMs (`pfSense-Firewall`, `Database-VM`, `Moodle-Web-VM`), waits for `virbr-mgmt` if needed, restores CachyOS routes (`192.168.20.0/24` and `192.168.30.0/24` via `192.168.56.2`), and prints `tailscale serve status`. Can be run manually or enabled on boot via `fcds-lab.service`.
-- **Teammate Access:** Shared via **Tailscale Node Sharing** (`zenbook-14` → `...` → `Share...` in Tailscale Admin Console) so all 4 team members can access Moodle on Tailscale's free plan without exposing other host devices.
+- **Teammate Admin Access:** Shared via **Tailscale Node Sharing** (`zenbook-14` → `...` → `Share...` in Tailscale Admin Console) so all 4 team members can access `/admin/*` on Tailscale's free plan without exposing other host devices.
 
 ---
 
@@ -485,17 +509,17 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 |---|---|---|---|---|
 | **Moodle-Web-VM** | Moodle Codebase | `/var/www/html/moodle` | `root:root` (`755`) | `MOODLE_502_STABLE` PHP source files |
 | **Moodle-Web-VM** | Web Root ([DocumentRoot](#apache-virtualhost-and-documentroot)) | `/var/www/html/moodle/public` | `root:root` (`755`) | Public web entrypoints served by Apache |
-| **Moodle-Web-VM** | Moodle Config ([`config.php`](#configphp)) | `/var/www/html/moodle/config.php` | `root:www-data` (`640`) | DB host (`192.168.30.10`), credentials, `wwwroot` (`https://zenbook-14.tail8a5773.ts.net`), [`sslproxy = true`](#sslproxy), `disableupdatenotifications`, `dataroot` |
+| **Moodle-Web-VM** | Moodle Config ([`config.php`](#configphp)) | `/var/www/html/moodle/config.php`, `admin_guard.php` | `root:www-data` (`640`) | DB host (`192.168.30.10`), credentials, `wwwroot` (`https://zenbook-14.tail8a5773.ts.net`), [`sslproxy = true`](#sslproxy), `disableupdatenotifications`, Tailscale Admin Guard |
 | **Moodle-Web-VM** | Moodle Data ([`moodledata`](#moodledata)) | `/var/moodledata` (`filedir/`) | `www-data:www-data` (`770`) | Uploaded course files, caches, and sessions (outside webroot) |
-| **Moodle-Web-VM** | Apache VirtualHost | `/etc/apache2/sites-available/moodle.conf` | `root:root` (`644`) | `moodle.school.local` HTTP config & log paths |
+| **Moodle-Web-VM** | Apache VirtualHost | `/etc/apache2/sites-available/moodle.conf` | `root:root` (`644`) | `moodle.school.local` HTTP config, `/admin` Tailscale-only guard, & `.git` deny |
 | **Moodle-Web-VM** | PHP Config ([`php.ini`](#php-configuration-phpini)) | `/etc/php/8.5/apache2/php.ini`, `conf.d/99-moodle.ini` | `root:root` (`644`) | `max_input_vars = 5000`, `pcre.jit = 0`, OPcache (`256 MB`, `30000` files, `validate_timestamps = 0`) |
 | **Moodle-Web-VM** | Moodle [Cron](#cron) | `www-data` crontab (`/var/www/html/moodle/admin/cli/cron.php`) | `www-data` | Scheduled background tasks running every minute |
-| **Database-VM** | MariaDB Config | `/etc/mysql/mariadb.conf.d/50-server.cnf` | `root:root` (`644`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve` |
+| **Database-VM** | MariaDB Config & [UFW](#ufw) | `/etc/mysql/mariadb.conf.d/50-server.cnf`, `ufw` | `root:root` (`644`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve`; UFW allows `3306` from `.20.10` & `22` from `.56.1` only |
 | **Database-VM** | Moodle Database Data | `/var/lib/mysql/moodle` | `mysql:mysql` | All `490` Moodle tables (`mdl_course`, `mdl_user`, etc.) |
 | **Database-VM** | MariaDB Logs | `/var/log/mysql/` | `mysql:adm` | Database error and diagnostic logs |
 | **CachyOS Host** | Local DNS Mapping | `/etc/hosts` | `root:root` (`644`) | `192.168.20.10 moodle.school.local` |
 | **CachyOS Host** | VM Disks & Networks | `/var/lib/libvirt/images/*.qcow2`, `libvirt/networks/*.xml` | `libvirt-qemu` / repo | Thin-provisioned VM disks & reproducible network XMLs |
-| **CachyOS Host** | Lab Startup Script & Tailscale | `libvirt/start-lab.fish`, `libvirt/fcds-lab.service`, [`tailscale serve`](#tailscale-serve) | `songvansak` / `systemd` / `tailscaled` | Auto-start/manual VM & route startup + `https://zenbook-14.tail8a5773.ts.net` proxy |
+| **CachyOS Host** | Lab Startup Script & Tailscale | `libvirt/start-lab.fish`, `libvirt/fcds-lab.service`, `security/toggle-lockout.fish`, `security/verify-admin-lockdown.fish`, [`tailscale serve`](#tailscale-serve) | `songvansak` / `systemd` / `tailscaled` | Auto-start/manual VM & route startup, lockout toggle, lockdown verifier, & `https://zenbook-14.tail8a5773.ts.net` Funnel proxy |
 
 ---
 
@@ -509,7 +533,7 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 - [x] **Step 5:** MariaDB installed and configured on `Database-VM` (`moodle` DB + `'moodleuser'@'192.168.20.10'`)
 - [x] **Step 6:** Apache, PHP `8.5.4`, Moodle `5.2`, and cron job configured on `Moodle-Web-VM`
 - [x] **Step 7:** Web installer completed (`490` tables), synthetic records generated (`FCDS101`, `NETSEC201`), pfSense outbound rules tightened, and DBNET isolation verified
-- [x] **Tailscale Private HTTPS Access:** `https://zenbook-14.tail8a5773.ts.net` via `tailscale serve` + `config.php` (`sslproxy = true`) + `libvirt/start-lab.fish`
+- [x] **Tailscale Funnel (Public Users) + Tailscale-Only `/admin/*` Guard + Switchable Account Lockout:** `https://zenbook-14.tail8a5773.ts.net` public for students, `403` on `/admin/*` for non-Tailnet users, and `security/toggle-lockout.fish` ready
 
 ---
 
@@ -649,3 +673,9 @@ A built-in Tailscale reverse proxy that provides automatic HTTPS certificates (`
 
 ### sslproxy
 A Moodle `config.php` setting (`$CFG->sslproxy = true;`) telling Moodle that HTTPS is terminated at an upstream reverse proxy (`tailscale serve`), so Moodle generates `https://` links without causing redirect loops.
+
+### Tailscale Funnel
+A Tailscale feature (`tailscale funnel`) that exposes a local service (`http://192.168.20.10:80`) to the public internet over HTTPS (`https://zenbook-14.tail8a5773.ts.net`) without port forwarding, while automatically stripping any spoofed `Tailscale-User-Login` headers from public traffic.
+
+### Account Lockout
+A Moodle security policy (`lockoutthreshold = 3`, `lockoutwindow = 1800`, `lockoutduration = 1800`) that temporarily locks a user account for 30 minutes after 3 failed login attempts to defend against brute-force password guessing.
