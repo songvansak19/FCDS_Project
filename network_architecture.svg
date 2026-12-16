@@ -18,41 +18,43 @@
     <marker id="arrow-green" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#16A34A"/>
     </marker>
-    <marker id="arrow-red" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
-    </marker>
   </defs>
 
   <!-- Background -->
   <rect width="1600" height="940" fill="#F8FAFC"/>
 
   <!-- Header -->
-  <text x="40" y="50" font-size="26" font-weight="800" fill="#0F172A">FCDS Project — Network-Segmented Moodle 5.2 Architecture</text>
-  <text x="40" y="76" font-size="14" font-weight="500" fill="#475569">QEMU/KVM + libvirt + pfSense 2.9.2-RELEASE (CE) + Ubuntu 26.04.1 LTS + Tailscale Private HTTPS</text>
+  <text x="40" y="48" font-size="25" font-weight="800" fill="#0F172A">FCDS Project — Hardened Network-Segmented Moodle 5.2 Architecture</text>
+  <text x="40" y="74" font-size="13.5" font-weight="500" fill="#475569">QEMU/KVM + pfSense 2.9.2 + Tailscale Funnel/Admin Split + Dual UFW + SSH Key-Only + MariaDB TLS 1.3 &amp; AES-256 At-Rest</text>
 
   <!-- ==================== COLUMN 1: EXTERNAL & REMOTE ==================== -->
-  <!-- Internet (WAN) -->
+  <!-- Public Students / Internet -->
   <g filter="url(#shadow)">
-    <rect x="36" y="135" width="256" height="145" rx="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="2"/>
-    <text x="164" y="172" text-anchor="middle" font-size="18" font-weight="700" fill="#1E3A8A">Internet (WAN)</text>
-    <text x="164" y="198" text-anchor="middle" font-size="13" fill="#1D4ED8">External Untrusted Network</text>
-    <rect x="58" y="222" width="212" height="32" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
-    <text x="164" y="243" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Inbound to DMZ/DB: BLOCKED</text>
+    <rect x="36" y="125" width="256" height="190" rx="14" fill="#EFF6FF" stroke="#3B82F6" stroke-width="2"/>
+    <rect x="36" y="125" width="256" height="42" rx="14" fill="#2563EB"/>
+    <rect x="36" y="150" width="256" height="17" fill="#2563EB"/>
+    <text x="164" y="152" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Public Students (Internet)</text>
+
+    <text x="164" y="192" text-anchor="middle" font-size="13" font-weight="700" fill="#1E3A8A">Tailscale Funnel (No VPN)</text>
+    <text x="164" y="216" text-anchor="middle" font-size="12" fill="#1D4ED8">Valid HTTPS (Let's Encrypt)</text>
+    <text x="164" y="238" text-anchor="middle" font-size="12" fill="#1D4ED8">Strips Spoofed Auth Headers</text>
+    <rect x="48" y="258" width="232" height="36" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
+    <text x="164" y="280" text-anchor="middle" font-size="11.5" font-weight="700" fill="#B91C1C">/admin/* &amp; admin login: 403</text>
   </g>
 
-  <!-- Teammates & Remote Clients -->
+  <!-- Designated Admin Devices -->
   <g filter="url(#shadow)">
-    <rect x="36" y="370" width="256" height="225" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="2"/>
-    <rect x="36" y="370" width="256" height="44" rx="14" fill="#7C3AED"/>
-    <rect x="36" y="396" width="256" height="18" fill="#7C3AED"/>
-    <text x="164" y="398" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Teammates &amp; Remote Clients</text>
+    <rect x="36" y="365" width="256" height="235" rx="14" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="2"/>
+    <rect x="36" y="365" width="256" height="44" rx="14" fill="#7C3AED"/>
+    <rect x="36" y="391" width="256" height="18" fill="#7C3AED"/>
+    <text x="164" y="393" text-anchor="middle" font-size="15" font-weight="700" fill="#FFFFFF">Designated Admin Devices</text>
 
-    <text x="164" y="440" text-anchor="middle" font-size="13.5" font-weight="700" fill="#5B21B6">Tailscale Private Tailnet</text>
-    <text x="164" y="466" text-anchor="middle" font-size="12.5" fill="#4C1D95">Node Sharing (4 Team Members)</text>
-    <text x="164" y="492" text-anchor="middle" font-size="12.5" fill="#4C1D95">Valid HTTPS (Let's Encrypt)</text>
-    <text x="164" y="518" text-anchor="middle" font-size="12.5" fill="#4C1D95">Zero Public Port Forwarding</text>
-    <rect x="64" y="540" width="200" height="32" rx="16" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="1"/>
-    <text x="164" y="561" text-anchor="middle" font-size="12" font-weight="700" fill="#5B21B6">Encrypted WireGuard Mesh</text>
+    <text x="164" y="435" text-anchor="middle" font-size="13.5" font-weight="700" fill="#5B21B6">Tailscale Private Tailnet</text>
+    <text x="164" y="461" text-anchor="middle" font-size="12" fill="#4C1D95">5 Allowlisted Admin Accounts</text>
+    <text x="164" y="485" text-anchor="middle" font-size="12" fill="#4C1D95">Injects Tailscale-User-Login</text>
+    <text x="164" y="509" text-anchor="middle" font-size="12" fill="#4C1D95">Full Moodle /admin/* Access</text>
+    <rect x="58" y="536" width="212" height="34" rx="16" fill="#EDE9FE" stroke="#8B5CF6" stroke-width="1"/>
+    <text x="164" y="558" text-anchor="middle" font-size="12" font-weight="700" fill="#5B21B6">Encrypted WireGuard Mesh</text>
   </g>
 
   <!-- ==================== COLUMN 2: CACHYOS HOST ==================== -->
@@ -61,33 +63,34 @@
     <rect x="360" y="110" width="350" height="58" rx="16" fill="#1E293B"/>
     <rect x="360" y="144" width="350" height="24" fill="#1E293B"/>
     <text x="535" y="136" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">CachyOS Host (zenbook-14)</text>
-    <text x="535" y="156" text-anchor="middle" font-size="12" fill="#CBD5E1">QEMU/KVM + libvirt + UFW + fcds-lab.service</text>
+    <text x="535" y="156" text-anchor="middle" font-size="11.5" fill="#CBD5E1">QEMU/KVM + libvirt + UFW + fcds-lab.service</text>
 
     <!-- Card 2A: WAN Bridge -->
-    <rect x="384" y="190" width="302" height="106" rx="12" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
-    <text x="535" y="217" text-anchor="middle" font-size="15" font-weight="700" fill="#1E3A8A">WAN Bridge (virbr0)</text>
-    <text x="535" y="242" text-anchor="middle" font-size="12.5" fill="#1E40AF">default NAT | 192.168.122.0/24</text>
-    <text x="535" y="266" text-anchor="middle" font-size="12" fill="#334155">UFW: virbr0 allowed</text>
+    <rect x="384" y="188" width="302" height="106" rx="12" fill="#EFF6FF" stroke="#3B82F6" stroke-width="1.5"/>
+    <text x="535" y="215" text-anchor="middle" font-size="15" font-weight="700" fill="#1E3A8A">WAN Bridge (virbr0)</text>
+    <text x="535" y="240" text-anchor="middle" font-size="12.5" fill="#1E40AF">default NAT | 192.168.122.0/24</text>
+    <text x="535" y="264" text-anchor="middle" font-size="12" fill="#334155">UFW: virbr0 allowed</text>
 
-    <!-- Card 2B: Tailscale Serve -->
-    <rect x="384" y="330" width="302" height="175" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
-    <text x="535" y="358" text-anchor="middle" font-size="15" font-weight="700" fill="#5B21B6">Tailscale Serve (HTTPS Proxy)</text>
-    <text x="535" y="384" text-anchor="middle" font-size="12.5" font-weight="600" fill="#6D28D9">100.76.195.76 (tailscale0)</text>
-    <rect x="402" y="398" width="266" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/>
-    <text x="535" y="416" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4C1D95">https://zenbook-14.tail8a5773.ts.net</text>
-    <text x="535" y="450" text-anchor="middle" font-size="12" fill="#334155">Terminates HTTPS 443 → HTTP 80</text>
-    <text x="535" y="472" text-anchor="middle" font-size="12" fill="#334155">Proxies to 192.168.20.10:80</text>
-    <text x="535" y="492" text-anchor="middle" font-size="11.5" fill="#64748B">UFW: tailscale0 allowed</text>
+    <!-- Card 2B: Tailscale Funnel & Serve -->
+    <rect x="384" y="325" width="302" height="184" rx="12" fill="#F5F3FF" stroke="#8B5CF6" stroke-width="1.5"/>
+    <text x="535" y="352" text-anchor="middle" font-size="14.5" font-weight="700" fill="#5B21B6">Tailscale Funnel &amp; Serve Proxy</text>
+    <text x="535" y="376" text-anchor="middle" font-size="12" font-weight="600" fill="#6D28D9">100.76.195.76 (tailscale0)</text>
+    <rect x="402" y="389" width="266" height="28" rx="6" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1"/>
+    <text x="535" y="407" text-anchor="middle" font-size="11.5" font-weight="700" fill="#4C1D95">https://zenbook-14.tail8a5773.ts.net</text>
+    <text x="535" y="440" text-anchor="middle" font-size="11.5" fill="#334155">Funnel (Public) → strips auth headers</text>
+    <text x="535" y="462" text-anchor="middle" font-size="11.5" fill="#334155">Tailnet (Admin) → injects User-Login</text>
+    <text x="535" y="484" text-anchor="middle" font-size="11.5" fill="#64748B">Terminates HTTPS 443 → HTTP 80</text>
 
     <!-- Card 2C: Management Bridge -->
-    <rect x="384" y="575" width="302" height="190" rx="12" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.5"/>
-    <text x="535" y="603" text-anchor="middle" font-size="15" font-weight="700" fill="#312E81">Management Bridge (virbr-mgmt)</text>
-    <text x="535" y="629" text-anchor="middle" font-size="12.5" font-weight="600" fill="#3730A3">Host IP: 192.168.56.1/24</text>
-    <text x="535" y="655" text-anchor="middle" font-size="12.5" fill="#334155">Admin Browser (pfSense UI + Moodle)</text>
-    <text x="535" y="679" text-anchor="middle" font-size="12.5" fill="#334155">SSH Administration (TCP 22)</text>
-    <rect x="400" y="698" width="270" height="48" rx="8" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1"/>
-    <text x="535" y="718" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3730A3">Host Routes via 192.168.56.2:</text>
-    <text x="535" y="736" text-anchor="middle" font-size="11.5" fill="#475569">192.168.20.0/24 &amp; 192.168.30.0/24</text>
+    <rect x="384" y="575" width="302" height="196" rx="12" fill="#EEF2FF" stroke="#4F46E5" stroke-width="1.5"/>
+    <text x="535" y="601" text-anchor="middle" font-size="14.5" font-weight="700" fill="#312E81">Management Bridge (virbr-mgmt)</text>
+    <text x="535" y="625" text-anchor="middle" font-size="12.5" font-weight="600" fill="#3730A3">Host IP: 192.168.56.1/24</text>
+    <text x="535" y="649" text-anchor="middle" font-size="12" fill="#334155">Admin Browser + SSH (ed25519 Key)</text>
+    <text x="535" y="671" text-anchor="middle" font-size="12" fill="#334155">DBeaver GUI (SSH Tunnel + TLS 1.3)</text>
+    <rect x="400" y="690" width="270" height="58" rx="8" fill="#FFFFFF" stroke="#C7D2FE" stroke-width="1"/>
+    <text x="535" y="710" text-anchor="middle" font-size="11.5" font-weight="600" fill="#3730A3">Host Routes via 192.168.56.2:</text>
+    <text x="535" y="728" text-anchor="middle" font-size="11.5" fill="#475569">192.168.20.0/24 &amp; 192.168.30.0/24</text>
+    <text x="535" y="743" text-anchor="middle" font-size="10.5" fill="#64748B">verify-admin-lockdown.fish (5/5 PASS)</text>
   </g>
 
   <!-- ==================== COLUMN 3: PFSENSE FIREWALL ==================== -->
@@ -107,7 +110,7 @@
     <rect x="798" y="324" width="264" height="48" rx="8" fill="#FFFFFF" stroke="#F59E0B" stroke-width="1"/>
     <text x="812" y="345" font-size="12.5" font-weight="700" fill="#92400E">em1 LAN:</text>
     <text x="890" y="345" font-size="12.5" font-weight="600" fill="#0F172A">192.168.56.2/24</text>
-    <text x="812" y="363" font-size="11" fill="#64748B">Management &amp; Web UI (HTTPS 443)</text>
+    <text x="812" y="363" font-size="11" fill="#64748B">Restricted to 192.168.56.1 ONLY</text>
 
     <rect x="798" y="384" width="264" height="48" rx="8" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.2"/>
     <text x="812" y="405" font-size="12.5" font-weight="700" fill="#0F766E">em2 DMZ:</text>
@@ -124,14 +127,14 @@
     <text x="930" y="536" text-anchor="middle" font-size="13.5" font-weight="700" fill="#92400E">Active Firewall Policy</text>
     <line x1="814" y1="546" x2="1046" y2="546" stroke="#FDE68A" stroke-width="1"/>
 
-    <text x="814" y="572" font-size="12" font-weight="700" fill="#15803D">✓ LAN → DMZ:</text>
-    <text x="826" y="590" font-size="11.5" fill="#334155">HTTP 80 &amp; SSH 22 Allowed</text>
+    <text x="814" y="572" font-size="12" font-weight="700" fill="#15803D">✓ LAN (.56.1 ONLY) → DMZ/DB:</text>
+    <text x="826" y="590" font-size="11.5" fill="#334155">HTTP 80 &amp; SSH 22 (Key-Only)</text>
 
     <text x="814" y="616" font-size="12" font-weight="700" fill="#15803D">✓ DMZ (.20.10) → DBNET (.30.10):</text>
-    <text x="826" y="634" font-size="11.5" fill="#334155">TCP 3306 (MariaDB) ONLY</text>
+    <text x="826" y="634" font-size="11.5" fill="#334155">TCP 3306 (MariaDB TLS 1.3) ONLY</text>
 
     <text x="814" y="662" font-size="12" font-weight="700" fill="#B91C1C">✕ WAN → DMZ / DBNET: BLOCKED</text>
-    <text x="814" y="688" font-size="12" font-weight="700" fill="#B91C1C">✕ DMZ &amp; DBNET → Internet: BLOCKED</text>
+    <text x="814" y="688" font-size="11.5" font-weight="700" fill="#B91C1C">✕ DMZ: REJECT | DBNET: BLOCK Out</text>
   </g>
 
   <!-- ==================== COLUMN 4: ISOLATED ZONES ==================== -->
@@ -145,15 +148,15 @@
     <rect x="1178" y="182" width="364" height="18" fill="#0D9488"/>
     <text x="1360" y="184" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">Moodle-Web-VM (Ubuntu 26.04.1 LTS)</text>
 
-    <text x="1198" y="226" font-size="13" font-weight="700" fill="#0F172A">Static IP: 192.168.20.10/24 | GW: 192.168.20.1</text>
-    <text x="1198" y="254" font-size="12.5" fill="#334155">• Apache 2 + PHP 8.5.4 + Moodle 5.2 (0.072s)</text>
-    <text x="1198" y="280" font-size="12.5" fill="#334155">• Webroot: /var/www/html/moodle/public</text>
-    <text x="1198" y="306" font-size="12.5" fill="#334155">• Data: /var/moodledata (www-data, 770)</text>
-    <text x="1198" y="332" font-size="12.5" fill="#334155">• Config: config.php (640, sslproxy=true) + Cron</text>
-    <text x="1198" y="358" font-size="12.5" fill="#334155">• Synthetic Courses: FCDS101, NETSEC201</text>
+    <text x="1198" y="224" font-size="12.5" font-weight="700" fill="#0F172A">Static IP: 192.168.20.10/24 | GW: 192.168.20.1</text>
+    <text x="1198" y="249" font-size="12" fill="#334155">• Apache 2 + PHP 8.5.4 + Moodle 5.2 (0.27s)</text>
+    <text x="1198" y="273" font-size="12" fill="#334155">• admin_guard.php + Account Lockout (3 tries)</text>
+    <text x="1198" y="297" font-size="12" fill="#334155">• Security Headers + Slowloris + /admin &amp; .git 403</text>
+    <text x="1198" y="321" font-size="12" fill="#334155">• Data: /var/moodledata (770) + config.php (640)</text>
+    <text x="1198" y="345" font-size="12" fill="#334155">• Host UFW (80/22 .56.1) + SSH ed25519 Only</text>
 
-    <rect x="1220" y="376" width="280" height="32" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
-    <text x="1360" y="397" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Outbound Internet: BLOCKED</text>
+    <rect x="1210" y="370" width="300" height="34" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
+    <text x="1360" y="391" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Outbound Internet: REJECTED (&lt; 1ms)</text>
   </g>
 
   <!-- Private DB Zone -->
@@ -166,36 +169,37 @@
     <rect x="1178" y="557" width="364" height="18" fill="#E11D48"/>
     <text x="1360" y="559" text-anchor="middle" font-size="16" font-weight="700" fill="#FFFFFF">Database-VM (Ubuntu 26.04.1 LTS)</text>
 
-    <text x="1198" y="601" font-size="13" font-weight="700" fill="#0F172A">Static IP: 192.168.30.10/24 | GW: 192.168.30.1</text>
-    <text x="1198" y="629" font-size="12.5" fill="#334155">• MariaDB Server (TCP 3306, skip-name-resolve)</text>
-    <text x="1198" y="655" font-size="12.5" fill="#334155">• Auth: 'moodleuser'@'192.168.20.10' ONLY</text>
-    <text x="1198" y="681" font-size="12.5" fill="#334155">• Storage: /var/lib/mysql/moodle (490 tables)</text>
-    <text x="1198" y="707" font-size="12.5" fill="#334155">• Config: /etc/mysql/mariadb.conf.d/50-server.cnf</text>
+    <text x="1198" y="599" font-size="12.5" font-weight="700" fill="#0F172A">Static IP: 192.168.30.10/24 | GW: 192.168.30.1</text>
+    <text x="1198" y="624" font-size="12" fill="#334155">• MariaDB 11.8.6 — TLS 1.3 (REQUIRE SSL)</text>
+    <text x="1198" y="648" font-size="12" fill="#334155">• InnoDB AES-256 At-Rest (509 Tables Encrypted)</text>
+    <text x="1198" y="672" font-size="12" fill="#334155">• Storage: /var/lib/mariadb/moodle (SHA-512 PWs)</text>
+    <text x="1198" y="696" font-size="12" fill="#334155">• Host UFW (3306 .20.10, 22 .56.1) + SSH ed25519</text>
 
-    <rect x="1198" y="728" width="324" height="32" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
-    <text x="1360" y="749" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Internet &amp; WAN: 100% BLOCKED (100% Ping Loss)</text>
+    <rect x="1198" y="724" width="324" height="34" rx="16" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
+    <text x="1360" y="745" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Internet &amp; WAN: 100% BLOCKED (100% Loss)</text>
   </g>
 
   <!-- ==================== ARROWS & LABELS ==================== -->
-  <!-- Internet -> virbr0 -->
-  <path d="M 292 225 L 378 225" stroke="#2563EB" stroke-width="2.5" fill="none" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)"/>
-  <rect x="307" y="198" width="58" height="20" rx="6" fill="#FFFFFF" stroke="#BFDBFE"/>
-  <text x="336" y="212" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">NAT</text>
+  <!-- Public Internet -> Tailscale Funnel (Blue HTTPS) -->
+  <path d="M 292 225 L 335 225 L 335 370 L 378 370" stroke="#2563EB" stroke-width="2.5" fill="none" marker-end="url(#arrow-blue)"/>
+  <rect x="296" y="275" width="78" height="34" rx="6" fill="#FFFFFF" stroke="#BFDBFE"/>
+  <text x="335" y="290" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1D4ED8">Funnel</text>
+  <text x="335" y="303" text-anchor="middle" font-size="10.5" font-weight="700" fill="#1D4ED8">HTTPS 443</text>
 
   <!-- virbr0 -> pfSense em0 -->
   <path d="M 686 245 L 774 285" stroke="#2563EB" stroke-width="2.5" fill="none" marker-end="url(#arrow-blue)" marker-start="url(#arrow-blue)"/>
   <rect x="703" y="232" width="54" height="20" rx="6" fill="#FFFFFF" stroke="#BFDBFE"/>
   <text x="730" y="246" text-anchor="middle" font-size="11" font-weight="700" fill="#1D4ED8">em0</text>
 
-  <!-- Teammates -> Tailscale Serve -->
-  <path d="M 292 435 L 378 435" stroke="#7C3AED" stroke-width="3" fill="none" marker-end="url(#arrow-purple)"/>
-  <rect x="297" y="405" width="76" height="22" rx="6" fill="#FFFFFF" stroke="#DDD6FE"/>
-  <text x="335" y="420" text-anchor="middle" font-size="11" font-weight="700" fill="#6D28D9">HTTPS 443</text>
+  <!-- Designated Admins -> Tailscale Serve -->
+  <path d="M 292 455 L 378 455" stroke="#7C3AED" stroke-width="3" fill="none" marker-end="url(#arrow-purple)"/>
+  <rect x="296" y="424" width="78" height="22" rx="6" fill="#FFFFFF" stroke="#DDD6FE"/>
+  <text x="335" y="439" text-anchor="middle" font-size="10.5" font-weight="700" fill="#6D28D9">Tailnet 443</text>
 
   <!-- Tailscale Serve -> virbr-mgmt -->
-  <path d="M 535 505 L 535 569" stroke="#7C3AED" stroke-width="2.5" fill="none" marker-end="url(#arrow-purple)"/>
-  <rect x="470" y="527" width="130" height="22" rx="6" fill="#FFFFFF" stroke="#DDD6FE"/>
-  <text x="535" y="542" text-anchor="middle" font-size="11" font-weight="700" fill="#6D28D9">Proxy HTTP 80</text>
+  <path d="M 535 509 L 535 569" stroke="#7C3AED" stroke-width="2.5" fill="none" marker-end="url(#arrow-purple)"/>
+  <rect x="470" y="529" width="130" height="22" rx="6" fill="#FFFFFF" stroke="#DDD6FE"/>
+  <text x="535" y="544" text-anchor="middle" font-size="11" font-weight="700" fill="#6D28D9">Proxy HTTP 80</text>
 
   <!-- virbr-mgmt -> pfSense em1 -->
   <path d="M 686 640 L 732 640 L 732 348 L 774 348" stroke="#4F46E5" stroke-width="2.5" fill="none" marker-end="url(#arrow-indigo)" marker-start="url(#arrow-indigo)"/>
@@ -209,27 +213,27 @@
   <text x="1118" y="345" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F766E">HTTP 80</text>
   <text x="1118" y="358" text-anchor="middle" font-size="10.5" font-weight="700" fill="#0F766E">SSH 22</text>
 
-  <!-- pfSense em3 -> Database-VM (TCP 3306 ONLY) -->
+  <!-- pfSense em3 -> Database-VM (TCP 3306 TLS 1.3) -->
   <path d="M 1080 468 L 1118 468 L 1118 640 L 1150 640" stroke="#16A34A" stroke-width="3.5" fill="none" marker-end="url(#arrow-green)" marker-start="url(#arrow-green)"/>
   <rect x="1077" y="544" width="82" height="34" rx="6" fill="#DCFCE7" stroke="#16A34A"/>
   <text x="1118" y="559" text-anchor="middle" font-size="10.5" font-weight="800" fill="#15803D">TCP 3306</text>
-  <text x="1118" y="572" text-anchor="middle" font-size="10.5" font-weight="800" fill="#15803D">ONLY</text>
+  <text x="1118" y="572" text-anchor="middle" font-size="10.5" font-weight="800" fill="#15803D">TLS 1.3</text>
 
   <!-- ==================== FOOTER LEGEND ==================== -->
   <g filter="url(#shadow)">
     <rect x="36" y="832" width="1528" height="72" rx="12" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5"/>
     <text x="64" y="873" font-size="13.5" font-weight="800" fill="#0F172A">TRAFFIC LEGEND:</text>
 
-    <line x1="215" y1="868" x2="265" y2="868" stroke="#7C3AED" stroke-width="3.5" marker-end="url(#arrow-purple)"/>
-    <text x="278" y="873" font-size="13" font-weight="600" fill="#334155">Tailscale Private HTTPS (443 → 80)</text>
+    <line x1="215" y1="868" x2="265" y2="868" stroke="#2563EB" stroke-width="3" marker-end="url(#arrow-blue)"/>
+    <text x="278" y="873" font-size="12.5" font-weight="600" fill="#334155">Public Funnel HTTPS (Students)</text>
 
-    <line x1="560" y1="868" x2="610" y2="868" stroke="#0D9488" stroke-width="3" marker-end="url(#arrow-teal)"/>
-    <text x="623" y="873" font-size="13" font-weight="600" fill="#334155">Allowed Admin / Web Traffic (DMZ)</text>
+    <line x1="510" y1="868" x2="560" y2="868" stroke="#7C3AED" stroke-width="3.5" marker-end="url(#arrow-purple)"/>
+    <text x="573" y="873" font-size="12.5" font-weight="600" fill="#334155">Tailnet HTTPS (Designated Admins)</text>
 
-    <line x1="905" y1="868" x2="955" y2="868" stroke="#16A34A" stroke-width="3.5" marker-end="url(#arrow-green)"/>
-    <text x="968" y="873" font-size="13" font-weight="600" fill="#334155">Strict DB Rule (TCP 3306 Only)</text>
+    <line x1="840" y1="868" x2="890" y2="868" stroke="#16A34A" stroke-width="3.5" marker-end="url(#arrow-green)"/>
+    <text x="903" y="873" font-size="12.5" font-weight="600" fill="#334155">MariaDB TCP 3306 TLS 1.3 Only</text>
 
-    <rect x="1228" y="853" width="308" height="30" rx="15" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
-    <text x="1382" y="873" text-anchor="middle" font-size="12.5" font-weight="700" fill="#B91C1C">Red Badges = Blocked / Isolated by pfSense</text>
+    <rect x="1160" y="853" width="376" height="30" rx="15" fill="#FEE2E2" stroke="#EF4444" stroke-width="1"/>
+    <text x="1348" y="873" text-anchor="middle" font-size="12" font-weight="700" fill="#B91C1C">Red Badges = Blocked / Rejected by pfSense or Apache</text>
   </g>
 </svg>

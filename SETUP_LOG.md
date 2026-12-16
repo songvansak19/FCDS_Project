@@ -398,7 +398,7 @@ ssh songvansak@192.168.20.10
 | Component | Path on `Database-VM` | Purpose |
 |---|---|---|
 | **MariaDB Server Config** | `/etc/mysql/mariadb.conf.d/50-server.cnf` | Sets [`bind-address`](#bind-address) `= 192.168.30.10` and server defaults |
-| **Moodle Database Data** | `/var/lib/mysql/moodle` | Stores all Moodle database tables and records (`mdl_*`) |
+| **Moodle Database Data** | `/var/lib/mariadb/moodle` | Stores all Moodle database tables and records (`mdl_*`) |
 | **MariaDB Logs** | `/var/log/mysql/` | Database error and diagnostic logs |
 
 ---
@@ -468,11 +468,11 @@ sudo mariadb moodle -e "SELECT id, shortname, fullname FROM mdl_course; SELECT C
 
 ### Split Admin/Public Access, 4-Layer Admin Lockdown & Account Lockout
 - **Layer 1 — Apache `/admin` & `.git` Guard (`/etc/apache2/sites-available/moodle.conf`):**
-  - Added `<LocationMatch "^/admin">` requiring `expr "tolower(%{HTTP:Tailscale-User-Login}) in { 'songvansak19@github', 'kagekishi@github', 'sakvansong059@gmail.com', 'sreuvisal95@gmail.com' }"`. Tailscale automatically injects `Tailscale-User-Login` for authenticated Tailnet requests and strips spoofed headers on public Funnel traffic, returning **`403 Forbidden`** to both public users and any unapproved Tailscale accounts on `/admin/*`.
+  - Added `<LocationMatch "^/admin">` requiring `expr "tolower(%{HTTP:Tailscale-User-Login}) in { 'songvansak19@github', 'kagekishi@github', 'sakvansong059@gmail.com', 'sreuvisal95@gmail.com', 'sarimsereyboth@gmail.com' }"`. Tailscale automatically injects `Tailscale-User-Login` for authenticated Tailnet requests and strips spoofed headers on public Funnel traffic, returning **`403 Forbidden`** to both public users and any unapproved Tailscale accounts on `/admin/*`.
   - Added `<LocationMatch "/\.git">` `Require all denied` to block `.git` exposure.
 - **Layer 2 — Moodle Application Guard (`/var/www/html/moodle/admin_guard.php`, `640` `root:www-data`):**
   - Included from `config.php` before `lib/setup.php` (skips CLI scripts).
-  - Verifies `REMOTE_ADDR === '192.168.56.1'` AND `HTTP_TAILSCALE_USER_LOGIN` matches the Designated Admin Tailscale allowlist (`songvansak19@github`, `KageKishi@github`, `sakvansong059@gmail.com`, `sreuvisal95@gmail.com`).
+  - Verifies `REMOTE_ADDR === '192.168.56.1'` AND `HTTP_TAILSCALE_USER_LOGIN` matches the Designated Admin Tailscale allowlist (`songvansak19@github`, `KageKishi@github`, `sakvansong059@gmail.com`, `sreuvisal95@gmail.com`, `sarimsereyboth@gmail.com`).
   - For all non-designated devices: strips `$CFG->siteadmins = '';` across all URLs and **hard-blocks `POST /login/index.php` for `admin` (or any email resolving to `admin` in `mdl_user`) with `HTTP 403 Forbidden`** — preventing admin login even if an attacker knows the exact credentials.
 - **Layer 3 — `Database-VM` Host [UFW](#ufw) Firewall:**
   - `ufw default deny incoming`, `allow from 192.168.20.10 to any port 3306 proto tcp`, `allow from 192.168.56.1 to any port 22 proto tcp`.
@@ -501,6 +501,24 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 - **Startup Helper (`libvirt/start-lab.fish` & `libvirt/fcds-lab.service`):** Starts all 3 VMs (`pfSense-Firewall`, `Database-VM`, `Moodle-Web-VM`), waits for `virbr-mgmt` if needed, restores CachyOS routes (`192.168.20.0/24` and `192.168.30.0/24` via `192.168.56.2`), and prints `tailscale serve status`. Can be run manually or enabled on boot via `fcds-lab.service`.
 - **Teammate Admin Access:** Shared via **Tailscale Node Sharing** (`zenbook-14` → `...` → `Share...` in Tailscale Admin Console) so all 4 team members can access `/admin/*` on Tailscale's free plan without exposing other host devices.
 
+### Internal Security Hardening (4 Upgrades — Completed)
+1. **SSH Key-Only Auth & Hardening (`Moodle-Web-VM` & `Database-VM`):**
+   - Generated `ed25519` keypair on CachyOS (`~/.ssh/id_ed25519`) and deployed via `ssh-copy-id` to both VMs.
+   - Verified passwordless `BatchMode=yes` login, then locked `/etc/ssh/sshd_config.d/99-hardening.conf` (`PasswordAuthentication no`, `KbdInteractiveAuthentication no`, `PermitRootLogin no`, `MaxAuthTries 3`, `LoginGraceTime 30`).
+2. **`Moodle-Web-VM` Host [UFW](#ufw) Firewall:**
+   - Enabled `ufw default deny incoming`, allowing **only** TCP `80` and TCP `22` from `192.168.56.1` (matching `Database-VM` UFW).
+3. **Apache Security Headers, PHP Banner Hiding & Slowloris Protection:**
+   - Enabled `mod_headers` and `mod_reqtimeout` via `/etc/apache2/conf-available/99-security-hardening.conf` (`ServerTokens Prod`, `ServerSignature Off`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy`, `RequestReadTimeout header=10-20,MinRate=500 body=20,MinRate=500`) and `expose_php = Off` in `99-moodle.ini`.
+4. **Internal TLS 1.3 Encryption on [MariaDB](#mariadb) (`3306`):**
+   - Generated private CA & server certificate on `Database-VM` (`/etc/mysql/ssl/{ca,server-cert,server-key}.pem` with SAN `IP:192.168.30.10`), enabled `/etc/mysql/mariadb.conf.d/60-tls.cnf` (`have_ssl = YES`, `require_secure_transport = ON`), and enforced `ALTER USER 'moodleuser'@'192.168.20.10' REQUIRE SSL;`.
+   - Installed `/etc/ssl/certs/moodle-db-ca.pem` on `Moodle-Web-VM` and configured `'ssl' => 'require'` / `'sslca'` in `config.php` + TLS in `admin_guard.php`.
+   - **Verified Live:** Cipher **`TLS_AES_256_GCM_SHA384`** active on port `3306`, and Moodle HTTPS responds `HTTP 200` (`0.293s`) / `/admin/` `HTTP 303` (`0.363s`).
+5. **MariaDB Data-at-Rest Encryption (InnoDB AES-256 on `Database-VM`):**
+   - Generated encrypted AES-256 keyfile (`/etc/mysql/encryption/keyfile.enc` + `keyfile.key`, `chmod 400`, `mysql:mysql`).
+   - Enabled `file_key_management` plugin with `innodb_encrypt_tables = ON`, `innodb_encrypt_log = ON`, and `innodb_encryption_threads = 2` in `/etc/mysql/mariadb.conf.d/70-encryption.cnf`.
+   - **Verified Live:** `INNODB_TABLESPACES_ENCRYPTION` confirmed all **`509` tablespaces** encrypted (`ENCRYPTION_SCHEME = 1`), zero plaintext found in `/var/lib/mariadb/moodle/mdl_user.ibd`, and Moodle HTTPS responds `HTTP 200` (`0.274s`).
+   - *(Note: Losing `/etc/mysql/encryption/` makes encrypted `.ibd` files permanently unreadable.)*
+
 ---
 
 ## 14. Data & Configuration Storage Summary (Moodle & Database Lead)
@@ -514,12 +532,57 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 | **Moodle-Web-VM** | Apache VirtualHost | `/etc/apache2/sites-available/moodle.conf` | `root:root` (`644`) | `moodle.school.local` HTTP config, `/admin` Tailscale-only guard, & `.git` deny |
 | **Moodle-Web-VM** | PHP Config ([`php.ini`](#php-configuration-phpini)) | `/etc/php/8.5/apache2/php.ini`, `conf.d/99-moodle.ini` | `root:root` (`644`) | `max_input_vars = 5000`, `pcre.jit = 0`, OPcache (`256 MB`, `30000` files, `validate_timestamps = 0`) |
 | **Moodle-Web-VM** | Moodle [Cron](#cron) | `www-data` crontab (`/var/www/html/moodle/admin/cli/cron.php`) | `www-data` | Scheduled background tasks running every minute |
-| **Database-VM** | MariaDB Config & [UFW](#ufw) | `/etc/mysql/mariadb.conf.d/50-server.cnf`, `ufw` | `root:root` (`644`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve`; UFW allows `3306` from `.20.10` & `22` from `.56.1` only |
-| **Database-VM** | Moodle Database Data | `/var/lib/mysql/moodle` | `mysql:mysql` | All `490` Moodle tables (`mdl_course`, `mdl_user`, etc.) |
+| **Database-VM** | MariaDB Config & [UFW](#ufw) | `/etc/mysql/mariadb.conf.d/{50-server,60-tls,70-encryption}.cnf`, `/etc/mysql/encryption/`, `ufw` | `root:root` / `mysql:mysql` (`400`) | [`bind-address`](#bind-address) `= 192.168.30.10`, `skip-name-resolve`, TLS 1.3 (`REQUIRE SSL`), AES-256 keyfile, & UFW (`3306` from `.20.10`, `22` from `.56.1`) |
+| **Database-VM** | Moodle Database Data | `/var/lib/mariadb/moodle` | `mysql:mysql` | All `490` Moodle tables (`mdl_course`, `mdl_user`, etc.) |
 | **Database-VM** | MariaDB Logs | `/var/log/mysql/` | `mysql:adm` | Database error and diagnostic logs |
 | **CachyOS Host** | Local DNS Mapping | `/etc/hosts` | `root:root` (`644`) | `192.168.20.10 moodle.school.local` |
 | **CachyOS Host** | VM Disks & Networks | `/var/lib/libvirt/images/*.qcow2`, `libvirt/networks/*.xml` | `libvirt-qemu` / repo | Thin-provisioned VM disks & reproducible network XMLs |
 | **CachyOS Host** | Lab Startup Script & Tailscale | `libvirt/start-lab.fish`, `libvirt/fcds-lab.service`, `security/toggle-lockout.fish`, `security/verify-admin-lockdown.fish`, [`tailscale serve`](#tailscale-serve) | `songvansak` / `systemd` / `tailscaled` | Auto-start/manual VM & route startup, lockout toggle, lockdown verifier, & `https://zenbook-14.tail8a5773.ts.net` Funnel proxy |
+
+### Project Folder Skeleton & File Guide
+
+```text
+FCDS_Project/
+├── .gitignore
+├── AGENTS.md
+├── ATTACK_STRATEGIES.md
+├── Instruction.md
+├── README.md
+├── SETUP_LOG.md
+├── network_architecture.png
+├── network_architecture.svg
+├── libvirt/
+│   ├── fcds-lab.service
+│   ├── setup.fish
+│   ├── start-lab.fish
+│   └── networks/
+│       ├── dbnet.xml
+│       ├── dmz.xml
+│       └── management.xml
+└── security/
+    ├── admin_guard.php
+    ├── toggle-lockout.fish
+    └── verify-admin-lockdown.fish
+```
+
+| File | What It Does |
+|---|---|
+| `.gitignore` | Excludes huge binary VM images (`*.qcow2`, `*.img`, `*.iso`) so Git stays lightweight and clean. |
+| `AGENTS.md` | Project rule instructing the AI assistant to keep `SETUP_LOG.md` updated automatically after every milestone. |
+| `ATTACK_STRATEGIES.md` | Scope 2 plan covering candidate attacks, the SSH/Moodle brute-force playbook, layered mitigations, and Before/After table. |
+| `Instruction.md` | Original project specification, architecture requirements, and team role assignments. |
+| `README.md` | Main GitHub landing page linking all docs, architecture diagram, and quick-start commands. |
+| `SETUP_LOG.md` | This complete step-by-step build log, data/config storage reference, diagrams, and clickable [Technical Glossary](#16-technical-glossary). |
+| `network_architecture.png` / `.svg` | High-res architecture diagram (`PNG`) and editable vector source (`SVG`) of all 4 zones, VMs, and firewall rules. |
+| `libvirt/fcds-lab.service` | `systemd` service unit that runs `start-lab.fish` automatically when your laptop boots. |
+| `libvirt/setup.fish` | Idempotent `fish` script to define, autostart, and start the 3 custom virtual switches from XML. |
+| `libvirt/start-lab.fish` | Starts all 3 VMs, restores CachyOS host routes (`192.168.20.0/24` & `.30.0/24`), and prints `tailscale serve status`. |
+| `libvirt/networks/management.xml` | Defines `virbr-mgmt` (`192.168.56.0/24`, host `.1`, [NAT](#nat)) for admin browser, [SSH](#ssh), and [Tailscale](#tailscale-and-tailnet). |
+| `libvirt/networks/dmz.xml` | Defines `virbr-dmz` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Moodle-Web-VM`. |
+| `libvirt/networks/dbnet.xml` | Defines `virbr-db` as an isolated [Layer-2 switch](#virtual-bridge-and-layer-2-switch) (no host IP/[DHCP](#dhcp)) for `Database-VM`. |
+| `security/admin_guard.php` | Deployed to `/var/www/html/moodle/admin_guard.php`; hard-blocks `admin` login (username or email) with `403` and strips `$CFG->siteadmins` for any non-designated device. |
+| `security/toggle-lockout.fish` | Switches Moodle [Account Lockout](#account-lockout) `on`, `off`, or checks `status` over SSH for Scope 2 demos. |
+| `security/verify-admin-lockdown.fish` | Automated 5-point live checker testing public student access, `admin` hard-block, header anti-spoofing, Tailscale Admin access, and [MariaDB](#mariadb) `3306` isolation. |
 
 ---
 
@@ -534,6 +597,7 @@ sudo -u www-data php /var/www/html/moodle/admin/cli/purge_caches.php
 - [x] **Step 6:** Apache, PHP `8.5.4`, Moodle `5.2`, and cron job configured on `Moodle-Web-VM`
 - [x] **Step 7:** Web installer completed (`490` tables), synthetic records generated (`FCDS101`, `NETSEC201`), pfSense outbound rules tightened, and DBNET isolation verified
 - [x] **Tailscale Funnel (Public Users) + Tailscale-Only `/admin/*` Guard + Switchable Account Lockout:** `https://zenbook-14.tail8a5773.ts.net` public for students, `403` on `/admin/*` for non-Tailnet users, and `security/toggle-lockout.fish` ready
+- [x] **Internal Hardening (5 Upgrades):** SSH key-only auth (`ed25519`), `Moodle-Web-VM` UFW, Apache security headers & Slowloris `mod_reqtimeout`, MariaDB `3306` TLS 1.3 (`TLS_AES_256_GCM_SHA384` + `REQUIRE SSL`), and MariaDB InnoDB AES-256 Data-at-Rest Encryption
 
 ---
 

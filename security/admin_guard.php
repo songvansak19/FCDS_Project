@@ -11,6 +11,7 @@ $allowedAdminLogins = [
     'kagekishi@github',
     'sakvansong059@gmail.com',
     'sreuvisal95@gmail.com',
+    "sarimsereyboth@gmail.com",
 ];
 $tsLogin = strtolower(trim((string)($_SERVER['HTTP_TAILSCALE_USER_LOGIN'] ?? '')));
 $isDesignatedAdminDevice = (
@@ -36,24 +37,32 @@ if (!$isDesignatedAdminDevice) {
         // Also block if someone types the admin account's email address instead of "admin".
         if (!$isAdminTarget && $loginInput !== '' && str_contains($loginInput, '@')) {
             $dbPort = (int)($CFG->dboptions['dbport'] ?? 3306);
-            $mysqli = @new mysqli($CFG->dbhost, $CFG->dbuser, $CFG->dbpass, $CFG->dbname, $dbPort);
-            if ($mysqli && !$mysqli->connect_errno) {
-                $prefix = $CFG->prefix ?? 'mdl_';
-                $stmt = $mysqli->prepare(
-                    "SELECT username FROM {$prefix}user WHERE LOWER(email) = ? AND deleted = 0 LIMIT 1"
-                );
-                if ($stmt) {
-                    $stmt->bind_param('s', $loginInput);
-                    $stmt->execute();
-                    $res = $stmt->get_result();
-                    if ($row = $res->fetch_assoc()) {
-                        if (strtolower((string)$row['username']) === 'admin') {
-                            $isAdminTarget = true;
-                        }
-                    }
-                    $stmt->close();
+            $mysqli = mysqli_init();
+            if ($mysqli) {
+                $caPath = $CFG->dboptions['sslca'] ?? '/etc/ssl/certs/moodle-db-ca.pem';
+                $flags = 0;
+                if (is_readable($caPath)) {
+                    $mysqli->ssl_set(null, null, $caPath, null, null);
+                    $flags = MYSQLI_CLIENT_SSL;
                 }
-                $mysqli->close();
+                if (@$mysqli->real_connect($CFG->dbhost, $CFG->dbuser, $CFG->dbpass, $CFG->dbname, $dbPort, null, $flags)) {
+                    $prefix = $CFG->prefix ?? 'mdl_';
+                    $stmt = $mysqli->prepare(
+                        "SELECT username FROM {$prefix}user WHERE LOWER(email) = ? AND deleted = 0 LIMIT 1"
+                    );
+                    if ($stmt) {
+                        $stmt->bind_param('s', $loginInput);
+                        $stmt->execute();
+                        $res = $stmt->get_result();
+                        if ($row = $res->fetch_assoc()) {
+                            if (strtolower((string)$row['username']) === 'admin') {
+                                $isAdminTarget = true;
+                            }
+                        }
+                        $stmt->close();
+                    }
+                    $mysqli->close();
+                }
             }
         }
 
