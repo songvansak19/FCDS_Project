@@ -1,0 +1,8 @@
+[Unit]
+Description=FCDS Smart Encrypted Moodle Database Backup to Google Drive
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/fish /home/songvansak/School/FCDS_Project/scope1-infrastructure/backup/backup-db-to-gdrive.fish

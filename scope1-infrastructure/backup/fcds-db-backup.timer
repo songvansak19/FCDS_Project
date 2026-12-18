@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily 12:00 PM timer for FCDS Moodle Database Backup
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+Persistent=true
+RandomizedDelaySec=60
+
+[Install]
+WantedBy=timers.target

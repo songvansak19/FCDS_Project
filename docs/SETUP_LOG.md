@@ -583,6 +583,11 @@ FCDS_Project/
 │       ├── password_encryption_flow.png
 │       └── password_encryption_flow.svg
 ├── scope1-infrastructure/
+│   ├── backup/
+│   │   ├── backup-db-to-gdrive.fish
+│   │   ├── fcds-db-backup.service
+│   │   ├── fcds-db-backup.timer
+│   │   └── restore-db-from-backup.fish
 │   └── libvirt/
 │       ├── fcds-lab.service
 │       ├── setup.fish
@@ -607,6 +612,9 @@ FCDS_Project/
 | `docs/SETUP_LOG.md` | Docs | This complete step-by-step build log, 6-layer security summary, data/config storage reference, and clickable [Technical Glossary](#16-technical-glossary). |
 | `docs/diagrams/network_architecture.png` / `.svg` | Docs | High-res architecture diagram (`PNG`) and editable vector source (`SVG`) of all 4 zones, VMs, and firewall rules. |
 | `docs/diagrams/password_encryption_flow.png` / `.svg` | Docs | Visual diagram (`PNG` / `SVG`) explaining Moodle SHA-512 password hashing vs. MariaDB AES-256 disk encryption and login verification. |
+| `scope1-infrastructure/backup/backup-db-to-gdrive.fish` | Scope 1 | Smart encrypted backup script: dumps `moodle` over SSH + TLS (`--skip-dump-date`), skips if SHA-256 unchanged, AES-256-CBC encrypts (`~/.config/fcds-backup/backup.key`), uploads to Google Drive via `rclone`, and retains the last 7 snapshots. |
+| `scope1-infrastructure/backup/restore-db-from-backup.fish` | Scope 1 | Interactive helper to decrypt (`.sql.gz.enc`), decompress, and restore a backup directly into `Database-VM` over SSH + TLS. |
+| `scope1-infrastructure/backup/fcds-db-backup.service` / `.timer` | Scope 1 | `systemd` user service and daily `12:00 PM` (`Persistent=true`) timer installed in `~/.config/systemd/user/` for unattended CachyOS backups. |
 | `scope1-infrastructure/libvirt/fcds-lab.service` | Scope 1 | `systemd` service unit that runs `start-lab.fish` automatically when your laptop boots. |
 | `scope1-infrastructure/libvirt/setup.fish` | Scope 1 | Idempotent `fish` script to define, autostart, and start the 3 custom virtual switches from XML. |
 | `scope1-infrastructure/libvirt/start-lab.fish` | Scope 1 | Starts all 3 VMs, restores CachyOS host routes (`192.168.20.0/24` & `.30.0/24`), and prints `tailscale serve status`. |
@@ -632,6 +640,7 @@ FCDS_Project/
 - [x] **Step 7:** Web installer completed (`490` tables), synthetic records generated (`FCDS101`, `NETSEC201`), pfSense outbound rules tightened, and DBNET isolation verified
 - [x] **Tailscale Funnel (Public Users) + Tailscale-Only `/admin/*` Guard + Switchable Account Lockout:** `https://zenbook-14.tail8a5773.ts.net` public for students, `403` on `/admin/*` for non-Tailnet users, and `security/toggle-lockout.fish` ready
 - [x] **Internal Hardening (5 Upgrades):** SSH key-only auth (`ed25519`), `Moodle-Web-VM` UFW, Apache security headers & Slowloris `mod_reqtimeout`, MariaDB `3306` TLS 1.3 (`TLS_AES_256_GCM_SHA384` + `REQUIRE SSL`), and MariaDB InnoDB AES-256 Data-at-Rest Encryption
+- [x] **Off-Site Encrypted Database Backup to Google Drive:** Initial compressed backup uploaded to private `FCDS_Database_Backups` folder (`moodle-backup-20261217.sql.gz`), plus automated smart daily backup pipeline (`scope1-infrastructure/backup/backup-db-to-gdrive.fish`, `restore-db-from-backup.fish`, `fcds-db-backup.{service,timer}` installed in `~/.config/systemd/user/` for daily `12:00 PM` with `Persistent=true`, SHA-256 change-detection, `openssl` AES-256-CBC PBKDF2 encryption using `~/.config/fcds-backup/backup.key`, and 7-backup retention via `rclone`).
 
 ---
 
